@@ -4516,7 +4516,14 @@
         path: path || null,
         pathStartOffset: 0,
         pathAlign: 'center',
-        pathSide: side || 'left'
+        pathSide: side || 'left',
+        // Curved (path) text must not use fabric's object cache. The cache canvas is sized
+        // from width/height, which fabric's own initDimensions() resets to the flat line
+        // height (font/size changes etc.), and the extra padding fabric adds for path text
+        // is computed with the previous zoom. At screen zoom that still covers the glyphs,
+        // but at the print export multiplier (~2000px wide) the arc's ends fell outside the
+        // cache, so the downloaded production PNG had the bottom of the curved text cut off.
+        objectCaching: !path
       };
       if (typeof textbox.set === 'function') {
         textbox.set(props);
@@ -4525,6 +4532,7 @@
         textbox.pathStartOffset = props.pathStartOffset;
         textbox.pathAlign = props.pathAlign;
         textbox.pathSide = props.pathSide;
+        textbox.objectCaching = props.objectCaching;
       }
       if (props.path) {
         if (typeof fabric.util === 'object' && typeof fabric.util.getPathSegmentsInfo === 'function') {
