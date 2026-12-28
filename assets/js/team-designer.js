@@ -1935,6 +1935,24 @@
     return { version: json.version, objects };
   }
 
+  /** Gyorsítótárból kiszolgált oldalon lejárt lehet a biztonsági kód: frisset kérünk, és egyszer újraküldjük a rendelést. */
+  async function postOrder(body) {
+    const send = () => fetch(D.rest + 'team/order', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': D.nonce },
+      body
+    });
+    const res = await send();
+    if (res.status !== 403 || !D.nonceUrl) return res;
+    const error = await res.clone().json().catch(() => null);
+    if (!error || (error.code !== 'rest_forbidden' && error.code !== 'rest_cookie_invalid_nonce')) return res;
+    const fresh = await fetch(D.nonceUrl, { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json()).catch(() => null);
+    if (!fresh || !fresh.nonce) return res;
+    D.nonce = fresh.nonce;
+    return send();
+  }
+
   async function submitOrder() {
     if (state.busy) return;
     const quote = computeQuote();
@@ -2014,12 +2032,7 @@
       };
       let res;
       try {
-        res = await fetch(D.rest + 'team/order', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': D.nonce },
-          body: JSON.stringify(body)
-        });
+        res = await postOrder(JSON.stringify(body));
       } catch (err) {
         throw new Error('Hálózati hiba. Ellenőrizd az internetkapcsolatot, majd próbáld újra.');
       }

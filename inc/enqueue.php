@@ -51,6 +51,54 @@ function nb_enrich_catalog_for_designer($settings){
   return $settings;
 }
 
+/**
+ * A tervező árkijelzéséhez termékenként a nyomat díja (típus|szín szerint, az üres kulcs az
+ * alapérték), a méretfelárak és a kétoldalas felár, a bolt áfa-megjelenítése szerint.
+ * Ugyanabból a számításból jön, mint a kosár ára.
+ */
+function nb_add_designer_display_fees($settings){
+  if (empty($settings['catalog']) || !is_array($settings['catalog'])) return $settings;
+  foreach ($settings['catalog'] as $pid => &$cfg){
+    $product = function_exists('wc_get_product') ? wc_get_product($pid) : null;
+    $shown = function($fee) use ($product){
+      $fee = floatval($fee);
+      return $fee > 0 && $product && function_exists('wc_get_price_to_display') ? floatval(wc_get_price_to_display($product, ['price'=>$fee])) : $fee;
+    };
+    $parts = function($key, $size = '', $double = false) use ($settings, $pid){
+      [$type, $color] = array_pad(explode('|', (string)$key, 2), 2, '');
+      $area = nb_design_physical_area($settings, ['product_id'=>$pid, 'type'=>$type, 'color'=>$color], 'front');
+      return nb_print_fee_parts($settings, $pid, $type, $color, $size, $double, $area['width_mm'] * $area['height_mm'] / 100);
+    };
+    $print = [];
+    foreach (array_merge([''], array_keys((array)($cfg['map'] ?? []))) as $key){
+      $fee = $parts($key);
+      $print[$key] = $shown($fee['print'] + $fee['base']);
+    }
+    $sizes = [];
+    foreach ((array)($cfg['sizes'] ?? []) as $size){
+      $fee = $parts('', $size)['size'];
+      if ($fee > 0) $sizes[$size] = $shown($fee);
+    }
+    $cfg['display_fees'] = ['print'=>$print, 'sizes'=>(object)$sizes, 'double'=>$shown($parts('', '', true)['double'])];
+  }
+  unset($cfg);
+  return $settings;
+}
+
+/**
+ * A legnagyobb mentési kérés, amelyet a tárhely még kiszolgál; a script ehhez méri a nyomdai fájlt.
+ * A mentés a kérés méretének kb. 3,5-szeresét foglalja a WordPress saját memóriáján felül.
+ * 0, ha nincs korlát.
+ */
+function nb_designer_max_request_bytes($post_max_size, $memory_limit){
+  $post_max = intval(wp_convert_hr_to_bytes($post_max_size));
+  $memory = intval(wp_convert_hr_to_bytes($memory_limit));
+  $caps = [];
+  if ($post_max > 0) $caps[] = $post_max;
+  if ($memory > 0) $caps[] = max(8 * MB_IN_BYTES, intval(($memory - 64 * MB_IN_BYTES) / 3.5));
+  return $caps ? min($caps) : 0;
+}
+
 /** A tervező egy fájljának verziója: a fájl módosítási ideje is benne van, így frissítés után a böngésző és a gyorsítótár sem ad régit. */
 function nb_designer_asset_version($relative){
   $version = defined('NB_DESIGNER_VERSION') ? NB_DESIGNER_VERSION : '1.7.11';
@@ -87,7 +135,7 @@ function nb_designer_enqueue_assets(){
   $settings = nb_sync_mockup_references($cleaned);
   $appearance_css = nb_designer_appearance_inline_css($settings['appearance'] ?? []);
   wp_add_inline_style('nb-designer', $appearance_css);
-  $settings = nb_enrich_catalog_for_designer($settings);
+  $settings = nb_add_designer_display_fees(nb_enrich_catalog_for_designer($settings));
   $initial_design_image_url = '';
   $nb_product_id = isset($_GET['nb_product']) ? absint($_GET['nb_product']) : 0;
   $nb_type = isset($_GET['nb_type']) ? sanitize_text_field(wp_unslash($_GET['nb_type'])) : '';
@@ -125,6 +173,8 @@ function nb_designer_enqueue_assets(){
   wp_localize_script('nb-designer','NB_DESIGNER',[
     'rest'  => esc_url_raw( rest_url('nb/v1/') ),
     'nonce' => wp_create_nonce('wp_rest'),
+    'nonce_url' => esc_url_raw(admin_url('admin-ajax.php?action=nb_designer_nonce')),
+    'max_request_bytes' => nb_designer_max_request_bytes((string)ini_get('post_max_size'), (string)ini_get('memory_limit')),
     'settings' => $settings,
     'initial_design_image_url' => $initial_design_image_url,
     'nb_product_id' => $nb_product_id,

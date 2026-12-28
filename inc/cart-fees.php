@@ -1,153 +1,118 @@
 <?php
 if ( ! defined('ABSPATH') ) exit;
 
+/** Egy darab egyedi nyomatának díja a mentett tervhez, a mindenkori admin beállításokból. */
 function nb_calc_fee_for_design($design_id, $override_ctx = []){
-  $settings = nb_get_settings([]);
-  $global_per = isset($settings['fee_per_cm2']) ? floatval($settings['fee_per_cm2']) : 3;
-  $global_min = isset($settings['min_fee']) ? floatval($settings['min_fee']) : 990;
-
   $w = floatval(get_post_meta($design_id,'width_mm',true))/10;
   $h = floatval(get_post_meta($design_id,'height_mm',true))/10;
-  $area_cm2 = max(0,$w*$h);
 
-  $price_ctx = json_decode(get_post_meta($design_id,'price_ctx',true), true) ?: [];
-  if (is_array($override_ctx) && !empty($override_ctx)){
-    foreach ($override_ctx as $key=>$value){
-      if ($value === null) {
-        continue;
-      }
-      if ($key === 'product_id'){
-        $price_ctx[$key] = intval($value);
-        continue;
-      }
-      if (is_scalar($value)){
-        $string_value = (string)$value;
-        if ($key === 'size_label' || $key === 'type_label' || $key === 'color_label'){
-          $price_ctx[$key] = trim($string_value);
-        } else {
-          $price_ctx[$key] = $string_value;
-        }
-      }
-    }
+  $price_ctx = nb_design_json_meta($design_id, 'price_ctx');
+  foreach ((array)$override_ctx as $key=>$value){
+    if (is_scalar($value)) $price_ctx[$key] = (string)$value;
   }
-  $pid = intval($price_ctx['product_id'] ?? get_post_meta($design_id,'product_id',true));
-  $type = nb_normalize_type_key($price_ctx['type'] ?? '');
-  $color = nb_normalize_color_key($price_ctx['color'] ?? '');
-  $size  = $price_ctx['size'] ?? '';
 
-  $per = $global_per; $min = $global_min; $base = 0; $size_add = 0;
-  $printed_side_count = intval(get_post_meta($design_id,'printed_side_count',true));
-  if ($printed_side_count < 0){
-    $printed_side_count = 0;
-  }
   // Ha van hátoldali nyomdai fájl, az kétoldalas nyomtatás, függetlenül a tárolt számtól.
-  if (get_post_meta($design_id,'print_back_url',true) || get_post_meta($design_id,'preview_back_url',true)){
-    $printed_side_count = max($printed_side_count, 2);
-  }
+  $two_sided = intval(get_post_meta($design_id,'printed_side_count',true)) > 1
+    || get_post_meta($design_id,'print_back_url',true)
+    || get_post_meta($design_id,'preview_back_url',true);
 
-  if (!empty($settings['catalog'][$pid])){
-    $cfg = $settings['catalog'][$pid];
-    $key = $type.'|'.$color;
-    if (!empty($cfg['map'][$key])){
-      $m = $cfg['map'][$key];
-      if (isset($m['fee_per_cm2']) && $m['fee_per_cm2']!=='') $per = floatval($m['fee_per_cm2']);
-      if (isset($m['min_fee']) && $m['min_fee']!=='') $min = floatval($m['min_fee']);
-      if (isset($m['base_fee']) && $m['base_fee']!=='') $base = floatval($m['base_fee']);
-    }
-    if (!empty($cfg['size_surcharge'][$size])) $size_add = floatval($cfg['size_surcharge'][$size]);
-  }
-
-  $fee = max($min, round($area_cm2 * $per)) + $base + $size_add;
-  if ($printed_side_count > 1){
-    // Mindig az aktuális admin beállítást használjuk; a tervnél tárolt érték régebben
-    // a kliens kéréséből származott, így nem megbízható.
-    $global_double_fee = isset($settings['double_sided_fee']) ? floatval($settings['double_sided_fee']) : 0;
-    if ($global_double_fee > 0){
-      $fee += $global_double_fee;
-    }
-  }
-  return max(0,$fee);
+  $fee = nb_print_fee_parts(
+    nb_get_settings([]),
+    intval($price_ctx['product_id'] ?? get_post_meta($design_id,'product_id',true)),
+    $price_ctx['type'] ?? '',
+    $price_ctx['color'] ?? '',
+    $price_ctx['size'] ?? '',
+    (bool)$two_sided,
+    max(0, $w * $h)
+  );
+  return $fee['total'];
 }
 
+/** A fő tervező tétele-e. A csapattervező tételei a saját ársávjaikból kapnak árat. */
+function nb_is_priced_design_item($item){
+  return !empty($item['nb_design_id']) && empty($item['nb_team']);
+}
+
+function nb_cart_item_print_fee($item){
+  $override = !empty($item['nb_price_ctx_override']) && is_array($item['nb_price_ctx_override']) ? $item['nb_price_ctx_override'] : [];
+  return nb_calc_fee_for_design(intval($item['nb_design_id']), $override);
+}
+
+/**
+ * A nyomat díja a darabárba kerül, így minden darabra jár, és ugyanazt az áfakulcsot kapja,
+ * mint a termék. A WooCommerce egy kérésen belül többször is újraszámol, ezért megjegyezzük,
+ * milyen alapárra tettük rá a díjat, hogy ne adódjon hozzá kétszer.
+ */
+function nb_apply_print_price_to_cart($cart){
+  static $applied = [];
+  if (is_admin() && !defined('DOING_AJAX')) return;
+  if (!is_object($cart) || !method_exists($cart, 'get_cart')) return;
+  foreach ($cart->get_cart() as $key => $item){
+    if (!nb_is_priced_design_item($item) || empty($item['data']) || !is_a($item['data'], 'WC_Product')) continue;
+    $product = $item['data'];
+    $current = floatval($product->get_price('edit'));
+    $memo = $applied[$key] ?? null;
+    $base = $memo && $memo['object'] === spl_object_id($product) && abs($memo['price'] - $current) < 0.0001 ? $memo['base'] : $current;
+    $price = $base + nb_cart_item_print_fee($item);
+    $product->set_price($price);
+    $applied[$key] = ['object'=>spl_object_id($product), 'price'=>$price, 'base'=>$base];
+  }
+}
+add_action('woocommerce_before_calculate_totals', 'nb_apply_print_price_to_cart', 20);
+// A mini kosár a munkamenetből töltött tételeket összesítés nélkül is kiírja.
+add_action('woocommerce_cart_loaded_from_session', 'nb_apply_print_price_to_cart', 20);
+
+/** Mennyiségi kedvezmény: a kosárban lévő aktuális darabszám alapján, a termék és a nyomat együttes árára. */
 add_action('woocommerce_cart_calculate_fees', function($cart){
   if ( is_admin() && ! defined('DOING_AJAX') ) return;
-  $total_fee = 0; $has=false;
-  $discount_groups = [];
+  $groups = [];
   foreach ($cart->get_cart() as $item){
-    $line_fee = 0;
-    // A csapattervező tételeinél a nyomat ára már a darabárban van.
-    if (!empty($item['nb_design_id']) && empty($item['nb_team'])){
-      $has=true;
-      $override = [];
-      if (!empty($item['nb_price_ctx_override']) && is_array($item['nb_price_ctx_override'])){
-        $override = $item['nb_price_ctx_override'];
-      }
-      $line_fee = nb_calc_fee_for_design($item['nb_design_id'], $override);
-      $total_fee += $line_fee;
+    if (!nb_is_priced_design_item($item)) continue;
+    // A több méretben rendelt terv közös csoport; az egyesével betett tételeket a terv köti össze.
+    $group_id = (string)($item['nb_bulk_group_id'] ?? '');
+    if ($group_id === '') $group_id = 'design-'.intval($item['nb_design_id']);
+    $quantity = max(1, intval($item['quantity'] ?? 1));
+    $line_total = 0;
+    if (!empty($item['data']) && is_a($item['data'], 'WC_Product')){
+      $line_total = function_exists('wc_get_price_excluding_tax')
+        ? wc_get_price_excluding_tax($item['data'], ['qty'=>$quantity])
+        : floatval($item['data']->get_price()) * $quantity;
     }
-    if (!empty($item['nb_bulk_group_id'])){
-      $group_id = (string)$item['nb_bulk_group_id'];
-      if ($group_id !== ''){
-        if (!isset($discount_groups[$group_id])){
-          $discount_groups[$group_id] = [
-            'base'     => 0,
-            'quantity' => 0,
-          ];
-        }
-        $quantity = isset($item['quantity']) ? intval($item['quantity']) : 1;
-        if ($quantity < 1){
-          $quantity = 1;
-        }
-        $discount_groups[$group_id]['quantity'] += $quantity;
-        $line_total = 0;
-        if (!empty($item['data']) && is_a($item['data'], 'WC_Product')){
-          if (function_exists('wc_get_price_excluding_tax')){
-            $line_total = wc_get_price_excluding_tax($item['data'], ['qty'=>$quantity]);
-          } else {
-            $line_total = floatval($item['data']->get_price()) * $quantity;
-          }
-        }
-        // A kedvezmény a teljes árra jár: termék + a tételhez tartozó nyomat.
-        $discount_groups[$group_id]['base'] += max(0, $line_total) + max(0, $line_fee);
-      }
-    }
+    if (!isset($groups[$group_id])) $groups[$group_id] = ['base'=>0, 'quantity'=>0];
+    $groups[$group_id]['quantity'] += $quantity;
+    $groups[$group_id]['base'] += max(0, floatval($line_total));
   }
-  if ($has && $total_fee>0){
-    $cart->add_fee(__('Egyedi nyomat','nb-designer'), $total_fee, true);
+  if (!$groups) return;
+
+  // Azonos nevű díjat a WooCommerce csak egyszer fogad el, ezért százalékonként összevonjuk.
+  $settings = nb_get_settings([]);
+  $discounts = [];
+  foreach ($groups as $group){
+    $percent = nb_find_bulk_discount_for_quantity($group['quantity'], $settings);
+    if ($percent <= 0) continue;
+    $label = (string)(function_exists('wc_format_decimal') ? wc_format_decimal($percent, 2) : number_format_i18n($percent, 2));
+    $discounts[$label] = ($discounts[$label] ?? 0) + round($group['base'] * ($percent / 100), 2);
   }
-  if (!empty($discount_groups)){
-    $settings = nb_get_settings([]);
-    if (!is_array($settings)){
-      $settings = [];
-    }
-    foreach ($discount_groups as $group){
-      $quantity = isset($group['quantity']) ? intval($group['quantity']) : 0;
-      $percent = 0;
-      if ($quantity > 0 && function_exists('nb_find_bulk_discount_for_quantity')){
-        $percent = nb_find_bulk_discount_for_quantity($quantity, $settings);
-      }
-      $base = floatval($group['base']);
-      if ($percent <= 0 || $base <= 0){
-        continue;
-      }
-      $discount_amount = round($base * ($percent / 100), 2);
-      if ($discount_amount <= 0){
-        continue;
-      }
-      $percent_label = function_exists('wc_format_decimal') ? wc_format_decimal($percent, 2) : number_format_i18n($percent, 2);
-      if (function_exists('wp_strip_all_tags')){
-        $percent_label = wp_strip_all_tags($percent_label);
-      }
-      if (function_exists('wc_clean')){
-        $percent_label = wc_clean($percent_label);
-      } elseif (function_exists('sanitize_text_field')) {
-        $percent_label = sanitize_text_field($percent_label);
-      }
-      $label = sprintf(__('Mennyiségi kedvezmény (−%s%%)','nb-designer'), $percent_label);
-      $cart->add_fee($label, -$discount_amount, false);
-    }
+  foreach ($discounts as $label => $amount){
+    if ($amount > 0) $cart->add_fee(sprintf(__('Mennyiségi kedvezmény (−%s%%)','nb-designer'), $label), -$amount, false);
   }
 });
+
+/** A darabárban lévő nyomat díja szövegként, a kosár áfa-megjelenítése szerint. */
+function nb_cart_item_print_fee_text($item){
+  $fee = nb_cart_item_print_fee($item);
+  if ($fee <= 0 || empty($item['data']) || !is_a($item['data'], 'WC_Product') || !function_exists('wc_price')) return '';
+  $with_tax = function_exists('WC') && WC()->cart && method_exists(WC()->cart, 'display_prices_including_tax') && WC()->cart->display_prices_including_tax();
+  $shown = $with_tax ? wc_get_price_including_tax($item['data'], ['price'=>$fee]) : wc_get_price_excluding_tax($item['data'], ['price'=>$fee]);
+  return sprintf(__('%s / db, az ár része', 'nb-designer'), trim(html_entity_decode(wp_strip_all_tags(wc_price($shown)), ENT_QUOTES, 'UTF-8')));
+}
+
+add_filter('woocommerce_get_item_data', function($data, $item){
+  if (!nb_is_priced_design_item($item)) return $data;
+  $text = nb_cart_item_print_fee_text($item);
+  if ($text !== '') $data[] = ['key'=>__('Egyedi nyomat', 'nb-designer'), 'value'=>$text];
+  return $data;
+}, 10, 2);
 
 add_action('woocommerce_checkout_create_order_line_item', function($item, $cart_item_key, $values, $order){
   if (!empty($values['nb_design_id'])) $item->add_meta_data('nb_design_id',$values['nb_design_id']);
@@ -160,6 +125,8 @@ add_action('woocommerce_checkout_create_order_line_item', function($item, $cart_
   if (!empty($values['print_back_width_px']))  $item->add_meta_data('print_back_width_px', intval($values['print_back_width_px']));
   if (!empty($values['print_back_height_px'])) $item->add_meta_data('print_back_height_px', intval($values['print_back_height_px']));
   if (!empty($values['nb_printed_side_count'])) $item->add_meta_data('nb_printed_side_count', intval($values['nb_printed_side_count']));
+  $print_fee_text = nb_is_priced_design_item($values) ? nb_cart_item_print_fee_text($values) : '';
+  if ($print_fee_text !== '') $item->add_meta_data(__('Egyedi nyomat', 'nb-designer'), $print_fee_text);
 
   $design_id = intval($values['nb_design_id'] ?? 0);
   if ($design_id && function_exists('nb_get_design_attribute_summary')){

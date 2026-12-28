@@ -84,10 +84,7 @@ if ( ! function_exists('nb_rest_cart_single_add') ) {
       return new WP_Error('product','A termék nem található', ['status'=>400]);
     }
 
-    $raw_attrs = json_decode(get_post_meta($design_id,'attributes_json',true), true);
-    if (!is_array($raw_attrs)) {
-      $raw_attrs = [];
-    }
+    $raw_attrs = nb_design_json_meta($design_id, 'attributes_json');
     if ($size_value !== ''){
       $raw_attrs['pa_size'] = $size_value;
       $raw_attrs['size'] = $size_value;
@@ -97,10 +94,7 @@ if ( ! function_exists('nb_rest_cart_single_add') ) {
       $raw_attrs['size_label'] = $size_label;
     }
 
-    $price_ctx = json_decode(get_post_meta($design_id,'price_ctx',true), true);
-    if (!is_array($price_ctx)) {
-      $price_ctx = [];
-    }
+    $price_ctx = nb_design_json_meta($design_id, 'price_ctx');
     if ($size_value !== ''){
       $price_ctx['size'] = $size_value;
     }
@@ -369,11 +363,6 @@ add_action('rest_api_init', function(){
       $limits = nb_design_upload_limits();
       $meta = $req->get_param('meta');
       $meta = is_array($meta) ? $meta : [];
-      $layers = $req->get_param('layers');
-      $layers_json = wp_json_encode($layers);
-      if ($layers_json === false || strlen($layers_json) > intval($limits['layers_bytes'])) {
-        return new WP_Error('bad_layers','A terv adatai túl nagyok vagy hibásak', ['status'=>413]);
-      }
 
       // Az árazási kontextust a szerver konfigurációjához kötjük; a kliens nem adhat meg
       // tetszőleges terméket vagy nem létező típus|szín párost.
@@ -382,9 +371,14 @@ add_action('rest_api_init', function(){
       $product_id = intval($meta['product_id'] ?? 0);
       $priceCtx = nb_validate_design_price_ctx($meta['price_ctx'] ?? [], $product_id, $serverSettings);
       if (is_wp_error($priceCtx)) return $priceCtx;
+      // A méret és a felirata is a termék beállításaiból jön, különben a méretfelár megkerülhető.
+      $size = nb_validate_design_size($priceCtx['size'] ?? '', $product_id, $serverSettings);
+      if (is_wp_error($size)) return $size;
+      $priceCtx['size'] = $priceCtx['size_label'] = $size;
       $attributes = isset($meta['attributes_json']) && is_array($meta['attributes_json']) ? $meta['attributes_json'] : [];
       if (isset($priceCtx['type'])) $attributes['pa_type'] = $priceCtx['type'];
       if (isset($priceCtx['color'])) $attributes['pa_color'] = $priceCtx['color'];
+      $attributes['pa_size'] = $attributes['size_label'] = $size;
 
       $data = nb_decode_png_data_url($req->get_param('png_base64'), intval($limits['preview_bytes']), 'bad_png', 'előnézeti PNG');
       if (is_wp_error($data)) return $data;
@@ -409,32 +403,44 @@ add_action('rest_api_init', function(){
 
       if ( ! function_exists('wp_upload_bits') ) require_once ABSPATH.'wp-admin/includes/file.php';
       $timestamp = time();
-      $upload = wp_upload_bits('nb_preview_'.$timestamp.'.png', null, $data);
-      if (!empty($upload['error'])) return new WP_Error('upload','Mentési hiba: '.$upload['error'], ['status'=>500]);
-      $print_upload = wp_upload_bits('nb_print_'.$timestamp.'.png', null, $print_data);
-      if (!empty($print_upload['error'])) return new WP_Error('print_upload','Mentési hiba: '.$print_upload['error'], ['status'=>500]);
+      $paths = [];
+      $store = function($prefix, $bytes, $ext = 'png') use (&$paths, $timestamp){
+        $result = wp_upload_bits(nb_design_file_name($prefix, $timestamp, $ext), null, $bytes);
+        if (!empty($result['error'])) return new WP_Error('upload','Mentési hiba: '.$result['error'], ['status'=>500]);
+        $paths[] = $result['file'];
+        return esc_url_raw($result['url']);
+      };
+      // Hiba esetén a már kiírt fájlok ne maradjanak a tárhelyen.
+      $fail = function($error) use (&$paths){
+        foreach ($paths as $path){
+          if (file_exists($path)) wp_delete_file($path);
+        }
+        return $error;
+      };
+
+      $layers = nb_extract_layer_images($req->get_param('layers'), $limits, $store);
+      if (is_wp_error($layers)) return $fail($layers);
+      $layers_json = wp_json_encode($layers);
+      if ($layers_json === false || strlen($layers_json) > intval($limits['layers_bytes'])) {
+        return $fail(new WP_Error('bad_layers','A terv adatai túl nagyok vagy hibásak', ['status'=>413]));
+      }
+
+      $preview_url = $store('nb_preview', $data);
+      if (is_wp_error($preview_url)) return $fail($preview_url);
+      $print_url = $store('nb_print', $print_data);
+      if (is_wp_error($print_url)) return $fail($print_url);
       $print_width_px = max(0, intval($req->get_param('print_width_px')));
       $print_height_px = max(0, intval($req->get_param('print_height_px')));
-      $back_preview_upload = null;
-      $back_print_upload = null;
-      if ($back_data !== null){
-        $back_preview_upload = wp_upload_bits('nb_preview_back_'.$timestamp.'.png', null, $back_data);
-        if (!empty($back_preview_upload['error'])){
-          return new WP_Error('upload_back','Mentési hiba: '.$back_preview_upload['error'], ['status'=>500]);
-        }
-      }
-      if ($back_print_data !== null){
-        $back_print_upload = wp_upload_bits('nb_print_back_'.$timestamp.'.png', null, $back_print_data);
-        if (!empty($back_print_upload['error'])){
-          return new WP_Error('print_upload_back','Mentési hiba: '.$back_print_upload['error'], ['status'=>500]);
-        }
-      }
+      $back_preview_url = $back_data !== null ? $store('nb_preview_back', $back_data) : '';
+      if (is_wp_error($back_preview_url)) return $fail($back_preview_url);
+      $back_print_url = $back_print_data !== null ? $store('nb_print_back', $back_print_data) : '';
+      if (is_wp_error($back_print_url)) return $fail($back_print_url);
       $print_back_width_px = max(0, intval($req->get_param('print_back_width_px')));
       $print_back_height_px = max(0, intval($req->get_param('print_back_height_px')));
 
       // A nyomtatott oldalak számát és a kétoldalas felárat a szerver határozza meg a
       // ténylegesen feltöltött fájlokból és a saját beállításaiból, nem a kérésből.
-      $has_back = $back_print_upload !== null || $back_preview_upload !== null;
+      $has_back = $back_print_url !== '' || $back_preview_url !== '';
       $printed_side_count = $has_back ? 2 : 1;
       $double_enabled = $has_back ? 1 : 0;
       $double_fee = $has_back ? max(0, floatval($serverSettings['double_sided_fee'] ?? 0)) : 0;
@@ -443,13 +449,17 @@ add_action('rest_api_init', function(){
       $frontArea = nb_design_physical_area($serverSettings, $priceCtx, 'front');
       $backArea = nb_design_physical_area($serverSettings, $priceCtx, 'back');
       $post_author = get_current_user_id();
-      $post_id = wp_insert_post([
+      $access_key = bin2hex(random_bytes(16));
+      // A wp_insert_post leveszi a visszaperjeleket, ezért wp_slash nélkül a JSON (ékezet, idézőjel, sortörés) megsérülne.
+      $post_id = wp_insert_post(wp_slash([
         'post_type'=>'nb_design','post_status'=>'publish',
         'post_title'=>'Design #'.time(),
         'post_author' => $post_author,
         'meta_input'=>[
-          'preview_url'     => esc_url_raw($upload['url']),
-          'print_url'       => esc_url_raw($print_upload['url']),
+          'nb_data_version' => 2,
+          'nb_access_key'   => $access_key,
+          'preview_url'     => $preview_url,
+          'print_url'       => $print_url,
           'layers_json'     => $layers_json,
           'width_mm'        => $frontArea['width_mm'],
           'height_mm'       => $frontArea['height_mm'],
@@ -466,8 +476,8 @@ add_action('rest_api_init', function(){
           'price_ctx'       => wp_json_encode($priceCtx),
           'print_width_px'  => $print_width_px,
           'print_height_px' => $print_height_px,
-          'preview_back_url'    => $back_preview_upload ? esc_url_raw($back_preview_upload['url']) : '',
-          'print_back_url'      => $back_print_upload ? esc_url_raw($back_print_upload['url']) : '',
+          'preview_back_url'    => $back_preview_url,
+          'print_back_url'      => $back_print_url,
           'print_back_width_px' => $print_back_width_px,
           'print_back_height_px'=> $print_back_height_px,
           'double_sided_enabled'=> $double_enabled,
@@ -475,12 +485,15 @@ add_action('rest_api_init', function(){
           'double_sided_fee'    => $double_fee,
           'printed_sides_json'  => wp_json_encode(is_array($printed_sides) ? $printed_sides : []),
         ]
-      ]);
-      if (is_wp_error($post_id)) return new WP_Error('db','Nem sikerült menteni', ['status'=>500]);
+      ]));
+      if (is_wp_error($post_id) || !$post_id) return $fail(new WP_Error('db','Nem sikerült menteni', ['status'=>500]));
+      // Képenként egy sor: a takarítás ebből tudja, hogy egy képet más terv is használ-e.
+      foreach (nb_layer_image_urls($layers) as $image_url) add_post_meta($post_id, 'nb_layer_image', esc_url_raw($image_url));
       return [
         'design_id'   => $post_id,
-        'preview_url' => $upload['url'],
-        'print_url'   => $print_upload['url'],
+        'design_key'  => $access_key,
+        'preview_url' => $preview_url,
+        'print_url'   => $print_url,
       ];
     }
   ]);
@@ -493,6 +506,9 @@ add_action('rest_api_init', function(){
       if (! $design_id) {
         return new WP_Error('bad','Hiányzó design_id', ['status'=>400]);
       }
+      if (get_post_type($design_id) !== 'nb_design' || !nb_user_can_open_design($design_id, $req->get_param('design_key'))) {
+        return new WP_Error('design_not_found','A terv nem található. Frissítsd az oldalt, és próbáld újra.', ['status'=>404]);
+      }
 
       $prepared = nb_rest_prepare_cart_environment();
       if (is_wp_error($prepared)) {
@@ -502,6 +518,7 @@ add_action('rest_api_init', function(){
       $storedSettings = nb_get_settings([]);
       $settings = is_array($storedSettings) ? $storedSettings : [];
       $settings = nb_clean_settings_unicode($settings);
+      $design_product_id = intval(get_post_meta($design_id, 'product_id', true));
 
       $added = false;
       $bulk_sizes = $req->get_param('bulk_sizes');
@@ -519,23 +536,9 @@ add_action('rest_api_init', function(){
           if ($quantity < 1) {
             continue;
           }
-          $size_value = '';
-          if (isset($entry['value'])){
-            $size_value = $entry['value'];
-          } elseif (isset($entry['size'])){
-            $size_value = $entry['size'];
-          }
-          $size_label = '';
-          if (isset($entry['label'])){
-            $size_label = $entry['label'];
-          } elseif (isset($entry['display'])){
-            $size_label = $entry['display'];
-          }
-          $normalized_entries[] = [
-            'quantity' => $quantity,
-            'size_value' => $size_value,
-            'size_label' => $size_label,
-          ];
+          $size = nb_validate_design_size($entry['value'] ?? ($entry['size'] ?? ''), $design_product_id, $settings);
+          if (is_wp_error($size)) return $size;
+          $normalized_entries[] = ['quantity' => $quantity, 'size' => $size];
         }
         $total_quantity = 0;
         foreach ($normalized_entries as $entry){
@@ -544,22 +547,13 @@ add_action('rest_api_init', function(){
         if ($total_quantity <= 0){
           return new WP_Error('cart','Nem lett mennyiség kiválasztva', ['status'=>400]);
         }
-        $bulk_discount = nb_find_bulk_discount_for_quantity($total_quantity, $settings);
-        $group_id = '';
-        if ($bulk_discount > 0){
-          $group_id = function_exists('wp_generate_uuid4') ? wp_generate_uuid4() : uniqid('nb_bulk_', true);
-        }
+        // A csoport kedvezmény nélkül is kell: a vevő a kosárban később átlépheti a sávhatárt.
+        $group_id = function_exists('wp_generate_uuid4') ? wp_generate_uuid4() : uniqid('nb_bulk_', true);
         foreach ($normalized_entries as $entry){
-          $cart_item_data = [];
-          if ($group_id !== ''){
-            $cart_item_data['nb_bulk_group_id'] = $group_id;
-            $cart_item_data['nb_bulk_discount'] = $bulk_discount;
-            $cart_item_data['nb_bulk_group_quantity'] = $total_quantity;
-          }
           $result = nb_rest_cart_single_add($design_id, [
-            'size'     => ['value'=>$entry['size_value'], 'label'=>$entry['size_label']],
+            'size'     => ['value'=>$entry['size'], 'label'=>$entry['size']],
             'quantity' => $entry['quantity'],
-            'cart_item_data' => $cart_item_data,
+            'cart_item_data' => ['nb_bulk_group_id' => $group_id],
           ]);
           if (is_wp_error($result)) {
             return $result;
@@ -572,17 +566,14 @@ add_action('rest_api_init', function(){
           $quantity = 1;
         }
         $size_override = $req->get_param('size_override');
-        $size_arg = null;
-        if (is_array($size_override)){
-          $size_arg = [
-            'value' => $size_override['value'] ?? ($size_override['size'] ?? ''),
-            'label' => $size_override['label'] ?? ($size_override['display'] ?? ''),
-          ];
-        } elseif (is_string($size_override) && trim($size_override) !== ''){
-          $size_arg = ['value'=>$size_override];
+        if (is_array($size_override)) $size_override = $size_override['value'] ?? ($size_override['size'] ?? '');
+        if (!is_scalar($size_override) || trim((string)$size_override) === '') {
+          $size_override = nb_design_json_meta($design_id, 'price_ctx')['size'] ?? '';
         }
+        $size = nb_validate_design_size($size_override, $design_product_id, $settings);
+        if (is_wp_error($size)) return $size;
         $result = nb_rest_cart_single_add($design_id, [
-          'size'     => $size_arg,
+          'size'     => ['value'=>$size, 'label'=>$size],
           'quantity' => $quantity,
         ]);
         if (is_wp_error($result)) {
@@ -671,23 +662,17 @@ add_action('rest_api_init', function(){
     'callback'=>function($req){
       $id = intval($req->get_param('id'));
       if (!$id) return new WP_Error('no_id','Hiányzó ID', ['status'=>400]);
-      $post = get_post($id);
-      if (!$post || !in_array($post->post_type, ['nb_design', 'nb_template'])) return new WP_Error('not_found','Nem található', ['status'=>404]);
-      
-      // Ha nem publikus sablon és nem a sajátunk, akkor hiba?
-      // Egyelőre engedjük meg a betöltést, ha tudjuk az ID-t (share link logika).
-      
-      $layers = get_post_meta($id, 'layers_json', true);
-      $meta = [
-        'product_id' => get_post_meta($id, 'product_id', true),
-        'attributes_json' => json_decode(get_post_meta($id, 'attributes_json', true)),
-        'price_ctx' => json_decode(get_post_meta($id, 'price_ctx', true)),
-      ];
-      
+      // Idegen tervnél is „nem található”, hogy a sorszámokból ne derüljön ki, melyik létezik.
+      if (!nb_user_can_open_design($id, $req->get_param('key'))) return new WP_Error('not_found','Nem található', ['status'=>404]);
+
       return [
         'id' => $id,
-        'layers' => json_decode($layers),
-        'meta' => $meta
+        'layers' => nb_design_json_meta($id, 'layers_json') ?: null,
+        'meta' => [
+          'product_id' => get_post_meta($id, 'product_id', true),
+          'attributes_json' => nb_design_json_meta($id, 'attributes_json') ?: null,
+          'price_ctx' => nb_design_json_meta($id, 'price_ctx') ?: null,
+        ],
       ];
     }
   ]);

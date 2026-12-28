@@ -360,6 +360,10 @@
   const productTitleEl = document.getElementById('nb-product-title');
   const priceDisplayEl = document.getElementById('nb-price-display');
   const priceBaseEl = document.getElementById('nb-price-base');
+  const pricePrintRow = document.getElementById('nb-price-print-row');
+  const pricePrintValueEl = document.getElementById('nb-price-print');
+  const priceSizeRow = document.getElementById('nb-price-size-row');
+  const priceSizeValueEl = document.getElementById('nb-price-size');
   const priceSurchargeRow = document.getElementById('nb-price-surcharge-row');
   const priceSurchargeValueEl = document.getElementById('nb-price-surcharge');
   const priceTotalEl = document.getElementById('nb-price-total');
@@ -500,16 +504,14 @@
   };
   let sheetDragState = null;
   const DRAFT_STORAGE_KEY = 'nb_designer_draft_v1';
-  const draftState = { savedAt: 0, timer: null, suppressed: false };
+  const draftState = { savedAt: 0, timer: null, suppressed: false, seq: 0, warned: false };
   let guideToast = null;
   let layerSelectInProgress = false;
 
   const loadedFontUrls = new Set();
-  const designState = { savedDesignId: null, dirty: true };
+  const designState = { savedDesignId: null, designKey: '', dirty: true };
   let saving = false;
   let savePromise = null;
-  let imageCache = null;
-  let imagePregeneTimer = null;
   let actionSubmitting = false;
   let layerIdSeq = 1;
   const availableSides = [
@@ -567,6 +569,37 @@
     });
     return tiers;
   })();
+
+  // Gyorsítótárból kiszolgált oldalon lejárt lehet a biztonsági kód: ilyenkor frisset kérünk,
+  // és a kérést egyszer megismételjük, hogy a vevő ne veszítse el a rendelést.
+  let nonceRefresh = null;
+  function refreshNonce() {
+    if (!NB_DESIGNER.nonce_url) return Promise.resolve(false);
+    if (!nonceRefresh) {
+      nonceRefresh = fetch(NB_DESIGNER.nonce_url, { credentials: 'same-origin', cache: 'no-store' })
+        .then(res => res.json())
+        .then(data => {
+          if (!data || !data.nonce) return false;
+          NB_DESIGNER.nonce = data.nonce;
+          return true;
+        })
+        .catch(() => false)
+        .finally(() => { nonceRefresh = null; });
+    }
+    return nonceRefresh;
+  }
+
+  async function restFetch(url, options) {
+    const send = () => fetch(url, Object.assign({ credentials: 'same-origin' }, options, {
+      headers: Object.assign({}, options && options.headers, { 'X-WP-Nonce': NB_DESIGNER.nonce })
+    }));
+    const res = await send();
+    if (res.status !== 403) return res;
+    const body = await res.clone().json().catch(() => null);
+    const code = body && body.code;
+    if (code !== 'rest_forbidden' && code !== 'rest_cookie_invalid_nonce') return res;
+    return (await refreshNonce()) ? send() : res;
+  }
 
   function getCatalog() { return settings.catalog || {}; }
   function productList() {
@@ -1629,8 +1662,27 @@
     return null;
   }
 
+  // A díjakat a szerver számolja ki előre, ugyanazzal a képlettel, mint a kosárban.
+  function displayFees() {
+    const sel = currentSelection();
+    const fees = (sel && sel.cfg && sel.cfg.display_fees) || {};
+    const print = fees.print || {};
+    const key = `${sel.type}|${sel.color}`.toLowerCase();
+    return {
+      print: positiveNumberOr(Object.prototype.hasOwnProperty.call(print, key) ? print[key] : print[''], 0),
+      size: positiveNumberOr((fees.sizes || {})[sizeSel ? sizeSel.value : ''], 0),
+      double: positiveNumberOr(fees.double, positiveNumberOr(settings.double_sided_fee, 0))
+    };
+  }
+
   function doubleSidedFeeValue() {
-    return positiveNumberOr(settings.double_sided_fee, 0);
+    return displayFees().double;
+  }
+
+  function setPriceRow(row, valueEl, amount) {
+    if (!row || !valueEl) return;
+    row.hidden = !(amount > 0);
+    valueEl.textContent = amount > 0 ? `+${formatPrice(amount)}` : formatPrice(0);
   }
 
   function shouldApplyDoubleSidedSurcharge() {
@@ -1655,15 +1707,18 @@
     const markup = currentProductPriceMarkup();
     const priceText = currentProductPriceText();
     const baseAmount = currentProductPriceValue();
-    const surcharge = shouldApplyDoubleSidedSurcharge() ? doubleSidedFeeValue() : 0;
+    const fees = displayFees();
+    const surcharge = shouldApplyDoubleSidedSurcharge() ? fees.double : 0;
+    const extras = fees.print + fees.size + surcharge;
     const hasBase = Number.isFinite(baseAmount) || (markup && markup.trim()) || (priceText && priceText.trim());
     const totalTargets = [priceTotalEl, studioTotalEl].filter(Boolean);
     updateDoubleSidedHints();
     if (!hasBase) {
       if (priceDisplayEl) priceDisplayEl.classList.add('nb-price-display--pending');
       if (priceBaseEl) priceBaseEl.textContent = '—';
-      if (priceSurchargeRow) priceSurchargeRow.hidden = true;
-      if (priceSurchargeValueEl) priceSurchargeValueEl.textContent = formatPrice(0);
+      setPriceRow(pricePrintRow, pricePrintValueEl, 0);
+      setPriceRow(priceSizeRow, priceSizeValueEl, 0);
+      setPriceRow(priceSurchargeRow, priceSurchargeValueEl, 0);
       totalTargets.forEach(el => { el.textContent = 'Ár nem elérhető'; });
       return;
     }
@@ -1682,17 +1737,16 @@
       }
     }
 
-    if (priceSurchargeRow && priceSurchargeValueEl) {
-      priceSurchargeRow.hidden = !(surcharge > 0);
-      priceSurchargeValueEl.textContent = surcharge > 0 ? `+${formatPrice(surcharge)}` : formatPrice(0);
-    }
+    setPriceRow(pricePrintRow, pricePrintValueEl, fees.print);
+    setPriceRow(priceSizeRow, priceSizeValueEl, fees.size);
+    setPriceRow(priceSurchargeRow, priceSurchargeValueEl, surcharge);
     // The base price line only adds information next to a surcharge or a sale price.
     const baseLine = priceBaseEl ? priceBaseEl.closest('.nb-price-line') : null;
-    if (baseLine) baseLine.hidden = !(surcharge > 0) && !priceMarkupHasSale(markup);
-    if (priceDisplayEl) priceDisplayEl.classList.toggle('is-simple', !(surcharge > 0) && !priceMarkupHasSale(markup));
+    if (baseLine) baseLine.hidden = !(extras > 0) && !priceMarkupHasSale(markup);
+    if (priceDisplayEl) priceDisplayEl.classList.toggle('is-simple', !(extras > 0) && !priceMarkupHasSale(markup));
 
     if (Number.isFinite(baseAmount)) {
-      const total = baseAmount + (Number.isFinite(surcharge) ? surcharge : 0);
+      const total = baseAmount + extras;
       totalTargets.forEach(el => { el.textContent = formatPrice(total); });
     } else if (markup && markup !== priceText) {
       totalTargets.forEach(el => { el.innerHTML = markup; });
@@ -2048,8 +2102,38 @@
     return ensureSideState(key || activeSideKey);
   }
 
+  // A pillanatképek a beágyazott képekre csak hivatkoznak, így egy több MB-os fotó egyszer van a
+  // memóriában, nem minden visszavonható lépésben külön.
+  const HISTORY_IMAGE_PREFIX = 'nb-history-image:';
+  const historyImages = new Map();
+  let historyImageSeq = 0;
+  let historyImagesSwept = 0;
+
   function currentHistorySnapshot() {
-    return JSON.stringify(sanitizeCanvasJSON());
+    return JSON.stringify(sanitizeCanvasJSON(), (key, value) => {
+      if (key !== 'src' || typeof value !== 'string' || value.length < 2000 || value.indexOf('data:') !== 0) return value;
+      if (!historyImages.has(value)) historyImages.set(value, HISTORY_IMAGE_PREFIX + (++historyImageSeq) + ';');
+      return historyImages.get(value);
+    });
+  }
+
+  function parseHistorySnapshot(snapshot) {
+    const byRef = new Map(Array.from(historyImages, ([data, ref]) => [ref, data]));
+    return JSON.parse(snapshot, (key, value) => (key === 'src' && byRef.has(value) ? byRef.get(value) : value));
+  }
+
+  /** Kidobja azokat a képeket, amelyekre már egyik lépés sem hivatkozik. */
+  function sweepHistoryImages() {
+    if (historyImages.size <= historyImagesSwept) return;
+    const snapshots = [];
+    Object.keys(sideStates).forEach(key => {
+      const state = sideStates[key];
+      snapshots.push(state.historyBaseline || '', ...state.undoStack, ...state.redoStack);
+    });
+    Array.from(historyImages).forEach(([data, ref]) => {
+      if (!snapshots.some(snapshot => snapshot.indexOf(ref) !== -1)) historyImages.delete(data);
+    });
+    historyImagesSwept = historyImages.size;
   }
 
   function updateHistoryButtons() {
@@ -2072,6 +2156,7 @@
     if (state.undoStack.length > HISTORY_LIMIT) state.undoStack.shift();
     state.redoStack.length = 0;
     state.historyBaseline = snapshot;
+    sweepHistoryImages();
     updateHistoryButtons();
   }
 
@@ -2091,7 +2176,7 @@
     state.redoStack.push(state.historyBaseline);
     if (state.redoStack.length > HISTORY_LIMIT) state.redoStack.shift();
     historyOpInProgress = true;
-    loadSideState(activeSideKey, JSON.parse(previous)).finally(() => { historyOpInProgress = false; });
+    loadSideState(activeSideKey, parseHistorySnapshot(previous)).finally(() => { historyOpInProgress = false; });
   }
 
   function redoHistory() {
@@ -2103,7 +2188,7 @@
     state.undoStack.push(state.historyBaseline);
     if (state.undoStack.length > HISTORY_LIMIT) state.undoStack.shift();
     historyOpInProgress = true;
-    loadSideState(activeSideKey, JSON.parse(next)).finally(() => { historyOpInProgress = false; });
+    loadSideState(activeSideKey, parseHistorySnapshot(next)).finally(() => { historyOpInProgress = false; });
   }
 
   function sideHasContent(key) {
@@ -3401,31 +3486,6 @@
   c.upperCanvasEl.addEventListener('touchend', endTouchGesture);
   c.upperCanvasEl.addEventListener('touchcancel', endTouchGesture);
 
-  function scheduleImagePregen() {
-    if (imagePregeneTimer) clearTimeout(imagePregeneTimer);
-    imageCache = null;
-    imagePregeneTimer = setTimeout(() => {
-      imagePregeneTimer = null;
-      if (!hasCompleteSelection() || saving || activeSideKey !== 'front') return;
-      const state = ensureSideState('front');
-      if (!state || !state.hasContent) return;
-      try {
-        const preview = withResetViewport(() => c.toDataURL({ format: 'png', multiplier: 1, left: 0, top: 0 }));
-        const printData = exportPrintImage();
-        imageCache = {
-          frontData: {
-            key: 'front',
-            hasContent: state.hasContent,
-            preview,
-            printData,
-            json: cloneSideJson(state),
-            objectCount: state.objectCount || 0
-          }
-        };
-      } catch(e) { imageCache = null; }
-    }, 2000);
-  }
-
   function markDesignDirty() {
     if (sideLoading) return;
     designState.savedDesignId = null;
@@ -3437,7 +3497,6 @@
     updatePriceDisplay();
     updateActionStates();
     syncMobileSelectionUi();
-    scheduleImagePregen();
     scheduleDraftSave();
   }
 
@@ -3508,9 +3567,10 @@
     const loadToken = Symbol('mockup');
     c.__nb_bg_token = loadToken;
     c.setBackgroundImage(null, c.renderAll.bind(c));
+    c.__nb_bg_ready = Promise.resolve();
     const mockupUrl = mockupImageUrl(mk);
     if (mockupUrl) {
-      loadMockupImage(mockupUrl).then(img => {
+      c.__nb_bg_ready = loadMockupImage(mockupUrl).then(img => {
         if (c.__nb_bg_token !== loadToken) return;
         const scale = Math.min(c.width / img.width, c.height / img.height) || 1;
         img.set({
@@ -5231,6 +5291,42 @@
     draftState.timer = setTimeout(saveDraftNow, 900);
   }
 
+  // A localStorage kb. 5 MB-ot bír el. A nagy képes terv az IndexedDB-be kerül, a localStorage-ban
+  // ilyenkor csak egy kis jelölő marad, amelyből látszik, hogy van mit visszatölteni.
+  const DRAFT_LOCAL_MAX = 2000000;
+  let draftDbQueue = Promise.resolve();
+
+  function draftDb(mode, run) {
+    const task = () => new Promise((resolve, reject) => {
+      const open = window.indexedDB.open('nb_designer', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('drafts');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('drafts', mode);
+        const request = run(tx.objectStore('drafts'));
+        tx.oncomplete = () => { db.close(); resolve(request.result); };
+        tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    });
+    // Sorban futnak, hogy egy késő mentés ne írja felül az utána következő törlést.
+    const result = draftDbQueue.then(task);
+    draftDbQueue = result.catch(() => {});
+    return result;
+  }
+
+  function draftSaved(savedAt) {
+    draftState.savedAt = savedAt;
+    updateDesignStatus();
+  }
+
+  function draftSaveFailed() {
+    draftSaved(0);
+    if (draftState.warned) return;
+    draftState.warned = true;
+    toast('A böngésző nem tudja megjegyezni ezt a tervet, mert túl nagy vagy tiltott a tárolás. Ha bezárod az oldalt, a terv elvész.', 'warning', { duration: 9000 });
+  }
+
   function saveDraftNow() {
     draftState.timer = null;
     if (draftState.suppressed) return;
@@ -5239,21 +5335,28 @@
       return;
     }
     const storage = draftStorage();
-    if (!storage) return;
     const draft = serializeDraft();
-    try {
-      if (!draft) {
-        storage.removeItem(DRAFT_STORAGE_KEY);
-        draftState.savedAt = 0;
-      } else {
-        storage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
-        draftState.savedAt = draft.savedAt;
-      }
-    } catch (e) {
-      // Large photos can exceed the browser quota; the editor keeps working.
-      draftState.savedAt = 0;
+    if (!draft) {
+      clearDraft();
+      return;
     }
-    updateDesignStatus();
+    const seq = ++draftState.seq;
+    const json = JSON.stringify(draft);
+    if (json.length <= DRAFT_LOCAL_MAX) {
+      try {
+        storage.setItem(DRAFT_STORAGE_KEY, json);
+        draftSaved(draft.savedAt);
+        return;
+      } catch (e) { /* megtelt vagy tiltott: jöhet az IndexedDB */ }
+    }
+    draftDb('readwrite', store => store.put(json, DRAFT_STORAGE_KEY)).then(() => {
+      // Közben újabb mentés vagy törlés történt.
+      if (seq !== draftState.seq) return;
+      storage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ v: 1, savedAt: draft.savedAt, large: true }));
+      draftSaved(draft.savedAt);
+    }).catch(() => {
+      if (seq === draftState.seq) draftSaveFailed();
+    });
   }
 
   function readDraft() {
@@ -5263,11 +5366,12 @@
       const raw = storage.getItem(DRAFT_STORAGE_KEY);
       if (!raw) return null;
       const draft = JSON.parse(raw);
-      if (!draft || draft.v !== 1 || !draft.layers) return null;
+      if (!draft || draft.v !== 1 || (!draft.layers && !draft.large)) return null;
       if (!draft.savedAt || Date.now() - draft.savedAt > 30 * 24 * 3600 * 1000) {
-        storage.removeItem(DRAFT_STORAGE_KEY);
+        clearDraft();
         return null;
       }
+      if (draft.large) return draft;
       if (!sideObjectCount(draft.layers.front) && !sideObjectCount(draft.layers.back)) return null;
       return draft;
     } catch (e) {
@@ -5275,17 +5379,26 @@
     }
   }
 
+  async function loadFullDraft(draft) {
+    if (!draft.large) return draft;
+    const json = await draftDb('readonly', store => store.get(DRAFT_STORAGE_KEY));
+    const full = JSON.parse(json || 'null');
+    if (!full || !full.layers) throw new Error('draft-missing');
+    return full;
+  }
+
   function clearDraft() {
     if (draftState.timer) {
       clearTimeout(draftState.timer);
       draftState.timer = null;
     }
+    draftState.seq += 1;
     const storage = draftStorage();
     try {
       if (storage) storage.removeItem(DRAFT_STORAGE_KEY);
     } catch (e) { /* ignore */ }
-    draftState.savedAt = 0;
-    updateDesignStatus();
+    draftDb('readwrite', store => store.delete(DRAFT_STORAGE_KEY)).catch(() => {});
+    draftSaved(0);
   }
 
   function selectOptionValue(selectEl, value) {
@@ -5335,6 +5448,52 @@
     return '';
   }
 
+  // A nyomtatáshoz szükségesnél nagyobb fotó csak lassítja a mentést és a telefont.
+  const IMAGE_KEEP_BYTES = 4 * 1024 * 1024;
+  // Az iOS böngészők ennél nagyobb vásznat nem tudnak kiírni (16 777 216 képpont a határ).
+  const MAX_CANVAS_PIXELS = 16750000;
+
+  function hasTransparency(img) {
+    const probe = document.createElement('canvas');
+    probe.width = 200;
+    probe.height = Math.max(1, Math.round(200 * img.naturalHeight / img.naturalWidth));
+    const ctx = probe.getContext('2d');
+    ctx.drawImage(img, 0, 0, probe.width, probe.height);
+    const pixels = ctx.getImageData(0, 0, probe.width, probe.height).data;
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] < 250) return true;
+    return false;
+  }
+
+  /** 4 MB fölötti képet a nyomtatási felülethez elegendő méretre kódol újra; ha az nem kisebb, marad az eredeti. */
+  function fitImageToPrint(file, dataUrl) {
+    const type = (file.type || '').toLowerCase();
+    if (file.size <= IMAGE_KEEP_BYTES || type.indexOf('svg') !== -1 || /\.svg$/i.test(file.name || '')) return Promise.resolve(dataUrl);
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onerror = () => resolve(dataUrl);
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth;
+          const h = img.naturalHeight;
+          const area = c.__nb_area_physical || {};
+          const longestMm = Math.max(positiveNumberOr(area.width_mm, PRINT_AREA_WIDTH_MM), positiveNumberOr(area.height_mm, PRINT_AREA_HEIGHT_MM));
+          const needed = Math.max(3000, longestMm / 25.4 * positiveNumberOr(area.dpi, 300));
+          const scale = Math.min(1, needed / Math.max(w, h), Math.sqrt(MAX_CANVAS_PIXELS / (w * h)));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.floor(w * scale));
+          canvas.height = Math.max(1, Math.floor(h * scale));
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          const target = type === 'image/jpeg' || !hasTransparency(img) ? 'image/jpeg' : 'image/png';
+          const smaller = canvas.toDataURL(target, 0.92);
+          resolve(smaller.indexOf('data:' + target) === 0 && smaller.length > 1000 && smaller.length < dataUrl.length ? smaller : dataUrl);
+        } catch (e) {
+          resolve(dataUrl);
+        }
+      };
+      img.src = dataUrl;
+    });
+  }
+
   function addImageFromFile(file) {
     const error = validateImageFile(file);
     if (error) {
@@ -5342,12 +5501,13 @@
       return;
     }
     const reader = new FileReader();
-    reader.onload = evt => {
-      const dataUrl = evt && evt.target && typeof evt.target.result === 'string' ? evt.target.result : '';
-      if (!dataUrl) {
+    reader.onload = async evt => {
+      const original = evt && evt.target && typeof evt.target.result === 'string' ? evt.target.result : '';
+      if (!original) {
         toast('Nem sikerült beolvasni a képet.', 'error');
         return;
       }
+      const dataUrl = await fitImageToPrint(file, original);
       fabric.Image.fromURL(dataUrl, (img, isError) => {
         if (isError || !img || !img.width || !img.height) {
           toast('Nem sikerült megnyitni a képet.', 'error');
@@ -5660,10 +5820,13 @@
   // Auto-load saved design from URL ?nb_design_id=ID (set by "Saját Terveim" edit button)
   const urlNbDesignId = (typeof NB_DESIGNER !== 'undefined' && NB_DESIGNER.nb_design_id) ? parseInt(NB_DESIGNER.nb_design_id, 10) : 0;
   if (urlNbDesignId) {
-    fetch(NB_DESIGNER.rest + 'load-design?id=' + urlNbDesignId, { headers: { 'X-WP-Nonce': NB_DESIGNER.nonce } })
+    restFetch(NB_DESIGNER.rest + 'load-design?id=' + urlNbDesignId)
       .then(r => r.json())
       .then(data => {
-        if (!data || !data.layers) return;
+        if (!data || !data.layers) {
+          toast('Ezt a tervet nem sikerült megnyitni. Ha a tiéd, jelentkezz be a fiókodba.', 'error', { duration: 7000 });
+          return;
+        }
         // Restore product/type/color/size from saved attributes before loading canvas
         const attrs = (data.meta && data.meta.attributes_json) ? data.meta.attributes_json : null;
         const savedPid = data.meta && data.meta.product_id ? String(data.meta.product_id) : '';
@@ -6194,9 +6357,11 @@
 
   function replaceImageWithFile(img, file) {
     const reader = new FileReader();
-    reader.onload = evt => {
-      const dataUrl = evt && evt.target && typeof evt.target.result === 'string' ? evt.target.result : '';
-      if (!dataUrl || c.getObjects().indexOf(img) === -1) return;
+    reader.onload = async evt => {
+      const original = evt && evt.target && typeof evt.target.result === 'string' ? evt.target.result : '';
+      if (!original) return;
+      const dataUrl = await fitImageToPrint(file, original);
+      if (c.getObjects().indexOf(img) === -1) return;
       fabric.Image.fromURL(dataUrl, newImg => {
         const index = c.getObjects().indexOf(img);
         if (index === -1) return;
@@ -6487,7 +6652,37 @@
     };
   }
 
-  function exportPrintImage() {
+  const PRINT_MAX_BYTES = 16 * 1024 * 1024;
+
+  /** Egy nyomdai fájl legnagyobb mérete, hogy a teljes kérés beleférjen a tárhely korlátjába. */
+  function printByteBudget(sideCount) {
+    const requestMax = positiveNumberOr(NB_DESIGNER.max_request_bytes, 0);
+    if (!requestMax) return PRINT_MAX_BYTES;
+    const layersLength = availableSides.reduce((sum, side) => sum + JSON.stringify(ensureSideState(side.key).json || '').length, 0);
+    const free = requestMax * 0.95 - layersLength - 1024 * 1024 * sideCount;
+    // A base64 kódolás harmadával növeli a méretet.
+    return Math.max(1024 * 1024, Math.min(PRINT_MAX_BYTES, free / sideCount * 0.75));
+  }
+
+  function hideAreaRect() {
+    const rect = c.__nb_area_rect;
+    if (!rect || rect.visible === false) return () => {};
+    rect.visible = false;
+    return () => { rect.visible = true; };
+  }
+
+  /** A kosárban, a rendelésben és az e-mailekben látható kép, a nyomtatási felület kerete nélkül. */
+  function exportPreviewImage() {
+    const restoreRect = hideAreaRect();
+    try {
+      return withResetViewport(() => c.toDataURL({ format: 'png', multiplier: 1, left: 0, top: 0 }));
+    } finally {
+      restoreRect();
+      c.requestRenderAll();
+    }
+  }
+
+  function exportPrintImage(maxBytes) {
     const area = Object.assign({
       x: 0,
       y: 0,
@@ -6499,16 +6694,16 @@
     const height = Math.max(1, area.h || c.height || 1);
     const left = Math.max(0, area.x || 0);
     const top = Math.max(0, area.y || 0);
-    const targetWidth = 2000;
-    const multiplierRaw = targetWidth / width;
-    const multiplier = Number.isFinite(multiplierRaw) && multiplierRaw > 0 ? multiplierRaw : 1;
+    // A mockuphoz beállított felbontás, a szerver és az iOS vászonkorlátján belül.
+    const physical = c.__nb_area_physical || {};
+    const targetWidth = positiveNumberOr(physical.width_mm, PRINT_AREA_WIDTH_MM) / 25.4 * positiveNumberOr(physical.dpi, 300);
+    let multiplier = Math.min(
+      Math.max(2000, targetWidth) / width,
+      11000 / Math.max(width, height),
+      Math.sqrt(MAX_CANVAS_PIXELS / (width * height))
+    );
 
-    const hiddenObjects = [];
-    if (c.__nb_area_rect && c.__nb_area_rect.visible !== false) {
-      c.__nb_area_rect.visible = false;
-      hiddenObjects.push(c.__nb_area_rect);
-    }
-
+    const restoreRect = hideAreaRect();
     const bgImage = c.backgroundImage || null;
     if (bgImage) {
       c.backgroundImage = null;
@@ -6516,37 +6711,50 @@
 
     const originalBgColor = c.backgroundColor;
     c.backgroundColor = 'rgba(0,0,0,0)';
+    // A fabric alapból 2 megapixelre korlátozza egy elem gyorsítótár-képét; nyomdai méretben ettől elmosódna a nagy felirat.
+    const cacheLimits = [fabric.perfLimitSizeTotal, fabric.maxCacheSideLimit];
+    fabric.perfLimitSizeTotal = 8000000;
+    fabric.maxCacheSideLimit = 6000;
 
     c.renderAll();
 
     let dataUrl = '';
     try {
-      dataUrl = withResetViewport(() => c.toDataURL({
-        format: 'png',
-        left,
-        top,
-        width,
-        height,
-        multiplier,
-        enableRetinaScaling: false
-      }));
+      for (let attempt = 0; attempt < 6; attempt++) {
+        dataUrl = withResetViewport(() => c.toDataURL({
+          format: 'png',
+          left,
+          top,
+          width,
+          height,
+          multiplier,
+          enableRetinaScaling: false
+        }));
+        const bytes = dataUrl.length * 0.75;
+        const valid = dataUrl.indexOf('data:image/png') === 0 && bytes > 60;
+        if (valid && bytes <= maxBytes) break;
+        if (!valid) dataUrl = '';
+        if (attempt < 5) multiplier *= valid ? Math.max(0.5, Math.min(0.9, Math.sqrt(maxBytes / bytes) * 0.97)) : 0.75;
+      }
     } finally {
+      fabric.perfLimitSizeTotal = cacheLimits[0];
+      fabric.maxCacheSideLimit = cacheLimits[1];
       if (bgImage) {
         c.backgroundImage = bgImage;
       }
       c.backgroundColor = originalBgColor;
-      hiddenObjects.forEach(obj => { obj.visible = true; });
+      restoreRect();
       c.renderAll();
     }
 
     return {
       dataUrl,
-      width: Math.round(width * multiplier),
-      height: Math.round(height * multiplier)
+      width: Math.floor(width * multiplier),
+      height: Math.floor(height * multiplier)
     };
   }
 
-  async function exportSideForSaving(sideKey) {
+  async function exportSideForSaving(sideKey, maxBytes) {
     const normalized = sideKey === 'back' ? 'back' : 'front';
     const initialState = ensureSideState(normalized);
     const canRender = (normalized === 'front') || doubleSidedEnabled;
@@ -6558,9 +6766,12 @@
     const hasContent = state.hasContent;
     let preview = '';
     let printData = { dataUrl: '', width: 0, height: 0 };
-    if (hasContent && canRender) {
-      preview = withResetViewport(() => c.toDataURL({ format: 'png', multiplier: 1, left: 0, top: 0 }));
-      printData = exportPrintImage();
+    // Az előlap fájlja akkor is kell, ha csak a hátlapra került minta.
+    if (canRender && (hasContent || normalized === 'front')) {
+      // A mockup képe oldalváltás után újratöltődik; lassú hálózaton legfeljebb 5 másodpercet várunk rá.
+      await Promise.race([c.__nb_bg_ready, new Promise(done => setTimeout(done, 5000))]);
+      preview = exportPreviewImage();
+      printData = exportPrintImage(maxBytes);
     }
     return {
       key: normalized,
@@ -6592,24 +6803,20 @@
       await new Promise(r => setTimeout(r, 0));
       captureActiveSideState();
       const previousSide = activeSideKey;
-      let frontData;
-      if (imageCache && previousSide === 'front') {
-        const freshState = ensureSideState('front');
-        frontData = {
-          ...imageCache.frontData,
-          json: cloneSideJson(freshState || {}),
-          hasContent: freshState ? freshState.hasContent : imageCache.frontData.hasContent,
-          objectCount: freshState ? (freshState.objectCount || 0) : imageCache.frontData.objectCount
-        };
-      } else {
-        frontData = await exportSideForSaving('front');
+      const backWanted = doubleSidedEnabled && sideHasContent('back');
+      if (!sideHasContent('front') && !backWanted) {
+        const err = new Error('empty-design');
+        err.userMessage = 'Tegyél a termékre legalább egy képet vagy feliratot.';
+        throw err;
       }
-      const backData = await exportSideForSaving('back');
+      const maxBytes = printByteBudget(backWanted ? 2 : 1);
+      const frontData = await exportSideForSaving('front', maxBytes);
+      const backData = await exportSideForSaving('back', maxBytes);
       await setActiveSide(previousSide);
       const shouldIncludeBack = doubleSidedEnabled && backData.hasContent;
-      const previewPng = frontData.preview || withResetViewport(() => c.toDataURL({ format: 'png', multiplier: 1, left: 0, top: 0 }));
-      const printExport = frontData.printData || exportPrintImage();
-      if (!printExport.dataUrl) {
+      const previewPng = frontData.preview;
+      const printExport = frontData.printData;
+      if (!printExport.dataUrl || (shouldIncludeBack && !backData.printData.dataUrl)) {
         const err = new Error('print-export-failed');
         err.userMessage = 'Nem sikerült előállítani a nyomdai PNG fájlt.';
         throw err;
@@ -6672,11 +6879,19 @@
         requestBody.print_back_width_px = backData.printData?.width || 0;
         requestBody.print_back_height_px = backData.printData?.height || 0;
       }
+      const tooLarge = 'A terv túl nagy a feltöltéshez. Használj kisebb képet, és próbáld újra.';
+      const requestJson = JSON.stringify(requestBody);
+      const requestMax = positiveNumberOr(NB_DESIGNER.max_request_bytes, 0);
+      if (requestMax && requestJson.length > requestMax) {
+        const err = new Error('request-too-large');
+        err.userMessage = tooLarge;
+        throw err;
+      }
       try {
-        res = await fetch(NB_DESIGNER.rest + 'save', {
+        res = await restFetch(NB_DESIGNER.rest + 'save', {
           method: 'POST',
-          headers: { 'X-WP-Nonce': NB_DESIGNER.nonce, 'Content-Type': 'application/json' },
-          body: JSON.stringify(requestBody)
+          headers: { 'Content-Type': 'application/json' },
+          body: requestJson
         });
       } catch (networkError) {
         const err = new Error('network');
@@ -6686,10 +6901,12 @@
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
         const err = new Error('save-failed');
-        err.userMessage = (j && j.message) ? j.message : 'Mentési hiba';
+        err.userMessage = (j && j.message) ? j.message
+          : (res.status === 413 ? tooLarge : 'Mentési hiba');
         throw err;
       }
       designState.savedDesignId = j.design_id;
+      designState.designKey = j.design_key || '';
       designState.dirty = false;
       updatePriceDisplay();
       return designState.savedDesignId;
@@ -6727,10 +6944,10 @@
         const designId = await ensureDesignSaved();
         let res;
         try {
-          res = await fetch(NB_DESIGNER.rest + 'add-to-cart', {
+          res = await restFetch(NB_DESIGNER.rest + 'add-to-cart', {
             method: 'POST',
-            headers: { 'X-WP-Nonce': NB_DESIGNER.nonce, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ design_id: designId, bulk_sizes: entries })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ design_id: designId, design_key: designState.designKey, bulk_sizes: entries })
           });
         } catch (networkError) {
           const err = new Error('network');
@@ -6791,10 +7008,10 @@
         const designId = await ensureDesignSaved();
         let res;
         try {
-          res = await fetch(NB_DESIGNER.rest + 'add-to-cart', {
+          res = await restFetch(NB_DESIGNER.rest + 'add-to-cart', {
             method: 'POST',
-            headers: { 'X-WP-Nonce': NB_DESIGNER.nonce, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ design_id: designId })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ design_id: designId, design_key: designState.designKey })
           });
         } catch (networkError) {
           const err = new Error('network');
@@ -6878,7 +7095,7 @@
       const url = new URL(NB_DESIGNER.rest + 'templates', window.location.href);
       if (templateState.category) url.searchParams.append('category', templateState.category);
       if (templateState.search) url.searchParams.append('search', templateState.search);
-      const res = await fetch(url.toString(), { headers: { 'X-WP-Nonce': NB_DESIGNER.nonce } });
+      const res = await restFetch(url.toString());
       const data = await res.json();
       if (requestId !== templateState.requestId) return;
       if (Array.isArray(data.categories) && (!templateState.loaded || !templateState.categories.length)) {
@@ -6980,9 +7197,7 @@
       if (!ok) return;
     }
     try {
-      const res = await fetch(NB_DESIGNER.rest + 'load-design?id=' + encodeURIComponent(id), {
-        headers: { 'X-WP-Nonce': NB_DESIGNER.nonce }
-      });
+      const res = await restFetch(NB_DESIGNER.rest + 'load-design?id=' + encodeURIComponent(id));
       const data = await res.json();
       if (!data || !data.layers) throw new Error('empty-template');
       if (uiState.preview) setPreviewMode(false);
@@ -7057,7 +7272,7 @@
           cancelLabel: 'Újat kezdek'
         });
         if (ok) {
-          restoreDraft(draft).catch(() => {
+          loadFullDraft(draft).then(restoreDraft).catch(() => {
             draftState.suppressed = false;
             toast('Nem sikerült visszatölteni a tervet.', 'error');
           });

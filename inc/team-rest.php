@@ -200,7 +200,7 @@ function nb_team_handle_order(WP_REST_Request $req){
   foreach ($print_data as $key => $sides_data){
     $product_index++;
     foreach ($sides_data as $side => $data){
-      $result = $upload(($side === 'back' ? 'nb_team_print_back_' : 'nb_team_print_').$timestamp.$product_index.'.png', $data);
+      $result = $upload(nb_design_file_name($side === 'back' ? 'nb_team_print_back' : 'nb_team_print', $timestamp.$product_index), $data);
       if (is_wp_error($result)){ nb_team_order_rollback($paths, $design_ids); return $result; }
       $info = @getimagesizefromstring($data);
       $print_uploads[$key][$side] = ['url'=>esc_url_raw($result['url']), 'w'=>intval($info[0] ?? 0), 'h'=>intval($info[1] ?? 0)];
@@ -209,7 +209,7 @@ function nb_team_handle_order(WP_REST_Request $req){
   $player_urls = [];
   foreach ($player_files as $player_index => $files){
     foreach ($files as $side => $data){
-      $result = $upload('nb_team_personal_'.$timestamp.'_'.$player_index.'_'.$side.'.png', $data);
+      $result = $upload(nb_design_file_name('nb_team_personal', $timestamp.'_'.$player_index.'_'.$side), $data);
       if (is_wp_error($result)){ nb_team_order_rollback($paths, $design_ids); return $result; }
       $player_urls[$player_index][$side] = esc_url_raw($result['url']);
     }
@@ -240,22 +240,24 @@ function nb_team_handle_order(WP_REST_Request $req){
     foreach ($players as $player){
       if ($player['product'] === $key && nb_normalize_color_key($player['color']) === nb_normalize_color_key($target['color'])) $target_players[] = $public_player($player);
     }
-    $front_preview = $upload('nb_preview_'.$timestamp.$index.'.png', $previews[$tkey]['front']);
+    $front_preview = $upload(nb_design_file_name('nb_preview', $timestamp.$index), $previews[$tkey]['front']);
     if (is_wp_error($front_preview)){ nb_team_order_rollback($paths, $design_ids); return $front_preview; }
     $back_preview = null;
     if ($previews[$tkey]['back'] !== null){
-      $back_preview = $upload('nb_preview_back_'.$timestamp.$index.'.png', $previews[$tkey]['back']);
+      $back_preview = $upload(nb_design_file_name('nb_preview_back', $timestamp.$index), $previews[$tkey]['back']);
       if (is_wp_error($back_preview)){ nb_team_order_rollback($paths, $design_ids); return $back_preview; }
     }
     $front_area = nb_design_physical_area($settings, $ctx, 'front');
     $back_area = nb_design_physical_area($settings, $ctx, 'back');
-    $post_id = wp_insert_post([
+    // wp_slash nélkül a mentés levenné a JSON visszaperjeleit (ékezetes nevek, idézőjel).
+    $post_id = wp_insert_post(wp_slash([
       'post_type'   => 'nb_design',
       'post_status' => 'publish',
       'post_title'  => sprintf('Csapatruha #%d – %s, %s', $timestamp, get_the_title($product['pid']), $ctx['color'] ?? ''),
       'post_author' => get_current_user_id(),
       'meta_input'  => [
         'nb_module'               => 'team',
+        'nb_data_version'         => 2,
         'nb_team_mode'            => $mode,
         'nb_team_group'           => $group_id,
         'nb_team_double'          => $layout['double'] ? 1 : 0,
@@ -289,7 +291,7 @@ function nb_team_handle_order(WP_REST_Request $req){
         'printed_side_count'      => count($layout['sides']),
         'double_sided_fee'        => 0,
       ],
-    ]);
+    ]));
     if (is_wp_error($post_id) || !$post_id){
       nb_team_order_rollback($paths, $design_ids);
       return new WP_Error('db', 'Nem sikerült menteni', ['status'=>500]);

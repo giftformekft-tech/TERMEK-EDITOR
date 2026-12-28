@@ -530,7 +530,7 @@ function nb_template_uploader_render(){
             );
             
             // Create template post
-            $template_id = wp_insert_post(array(
+            $template_id = wp_insert_post(wp_slash(array(
               'post_type' => 'nb_template',
               'post_title' => sanitize_text_field($files['name'][$key]),
               'post_status' => 'publish',
@@ -541,7 +541,7 @@ function nb_template_uploader_render(){
                 'height_mm' => 150,
                 'dpi' => 300
               )
-            ));
+            )));
             
             if (!is_wp_error($template_id) && $category_id > 0){
               wp_set_object_terms($template_id, $category_id, 'nb_template_cat');

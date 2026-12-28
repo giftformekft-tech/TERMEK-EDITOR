@@ -22,9 +22,14 @@ if ( ! function_exists('nb_update_settings') ) {
     $mockups = isset($settings['mockups']) && is_array($settings['mockups']) ? $settings['mockups'] : [];
     $compact = $settings;
     unset($compact['catalog'], $compact['mockups']);
-    update_option('nb_catalog', $catalog, false);
-    update_option('nb_mockups', $mockups, false);
-    return update_option('nb_settings', $compact, false);
+    $catalog_changed = update_option('nb_catalog', $catalog, false);
+    $mockups_changed = update_option('nb_mockups', $mockups, false);
+    $settings_changed = update_option('nb_settings', $compact, false);
+    // Az árak és a termékek a gyorsítótárazott oldalba vannak írva, ezért változáskor üríteni kell.
+    if (($catalog_changed || $mockups_changed || $settings_changed) && function_exists('nb_designer_purge_page_caches')) {
+      nb_designer_purge_page_caches();
+    }
+    return $settings_changed;
   }
 }
 
@@ -696,6 +701,76 @@ if ( ! function_exists('nb_validate_bulk_discount_tiers') ) {
   }
 }
 
+if ( ! function_exists('nb_print_fee_parts') ) {
+  /**
+   * Egy darab egyedi nyomatának díja a szerver beállításaiból. A kosár, a tervező árkijelzése
+   * és az admin kalkulátor is ezt használja, hogy mindhárom ugyanazt az árat adja.
+   */
+  function nb_print_fee_parts($settings, $product_id, $type, $color, $size, $two_sided, $area_cm2){
+    $settings = is_array($settings) ? $settings : [];
+    $cfg = $settings['catalog'][intval($product_id)] ?? [];
+    $map = isset($cfg['map']) && is_array($cfg['map']) ? $cfg['map'] : [];
+    $key = nb_normalize_type_key($type).'|'.nb_normalize_color_key($color);
+    if (!isset($map[$key])) {
+      // A 2.5.0 előtt mentett tervek ékezetei sérülten tárolódtak („pu00f3lu00f3”).
+      $key = nb_normalize_type_key(nb_decode_unicode_sequences((string)$type)).'|'.nb_normalize_color_key(nb_decode_unicode_sequences((string)$color));
+    }
+    $entry = isset($map[$key]) && is_array($map[$key]) ? $map[$key] : [];
+    $per = floatval($settings['fee_per_cm2'] ?? 3);
+    $minimum = floatval($settings['min_fee'] ?? 990);
+    $base = 0;
+    if (($entry['fee_per_cm2'] ?? '') !== '') $per = floatval($entry['fee_per_cm2']);
+    if (($entry['min_fee'] ?? '') !== '') $minimum = floatval($entry['min_fee']);
+    if (($entry['base_fee'] ?? '') !== '') $base = floatval($entry['base_fee']);
+    $per = max(0, $per);
+    $minimum = max(0, $minimum);
+    $base = max(0, $base);
+    $size = is_scalar($size) ? (string)$size : '';
+    $size_fee = $size !== '' ? max(0, floatval($cfg['size_surcharge'][$size] ?? 0)) : 0;
+    $double = $two_sided ? max(0, floatval($settings['double_sided_fee'] ?? 0)) : 0;
+    $raw = round(max(0, floatval($area_cm2)) * $per);
+    $print = max($minimum, $raw);
+    return [
+      'per'=>$per, 'minimum'=>$minimum, 'raw'=>$raw, 'print'=>$print, 'base'=>$base,
+      'size'=>$size_fee, 'double'=>$double, 'total'=>$print + $base + $size_fee + $double,
+    ];
+  }
+}
+
+if ( ! function_exists('nb_restore_lost_escapes') ) {
+  /**
+   * Visszaállítja azokat a betűket, amelyek JSON-kódja mentéskor elvesztette a visszaperét
+   * („Kovu00e1cs” → „Kovács”). Csak számmal kezdődő kódot és emoji-párt ismer fel, hogy
+   * rendes szavakhoz (pl. „kudaccal”) ne nyúljon.
+   */
+  function nb_restore_lost_escapes($text){
+    return preg_replace_callback('/ud[89ab][0-9a-f]{2}ud[c-f][0-9a-f]{2}|u[0-9][0-9a-f]{3}/', function($match){
+      $char = json_decode('"'.str_replace('u', '\\u', $match[0]).'"');
+      return is_string($char) ? $char : $match[0];
+    }, (string)$text);
+  }
+}
+
+if ( ! function_exists('nb_design_json_meta') ) {
+  /** A tervhez tárolt JSON tömbként. A 2.5.0 előtti, sérült ékezetű terveket olvasáskor javítja. */
+  function nb_design_json_meta($design_id, $key){
+    $data = json_decode((string)get_post_meta($design_id, $key, true), true);
+    if (!is_array($data)) return [];
+    if (intval(get_post_meta($design_id, 'nb_data_version', true)) >= 2) return $data;
+    // A rétegeknél csak a feliratok javíthatók: a beágyazott képekben is előfordul „u00ab”-szerű részlet.
+    $only = $key === 'layers_json' ? ['text', '__nb_layer_name'] : null;
+    $repair = function($value, $name = '') use (&$repair, $only){
+      if (is_array($value)) {
+        foreach ($value as $child => $item) $value[$child] = $repair($item, (string)$child);
+        return $value;
+      }
+      if (!is_string($value) || ($only !== null && !in_array($name, $only, true))) return $value;
+      return nb_restore_lost_escapes($value);
+    };
+    return $repair($data);
+  }
+}
+
 if ( ! function_exists('nb_price_breakdown') ) {
   function nb_price_breakdown($args, $settings = null){
     if ($settings === null) $settings = nb_get_settings([]);
@@ -707,28 +782,17 @@ if ( ! function_exists('nb_price_breakdown') ) {
     $quantity = max(1, intval($args['quantity'] ?? 1));
     $twoSided = !empty($args['two_sided']);
     $baseProduct = max(0, floatval($args['product_price'] ?? 0));
-    $per = max(0, floatval($settings['fee_per_cm2'] ?? 3));
-    $minimum = max(0, floatval($settings['min_fee'] ?? 990));
-    $baseFee = 0;
-    $sizeFee = 0;
-    $entry = $settings['catalog'][$pid]['map'][$type.'|'.$color] ?? [];
-    if (($entry['fee_per_cm2'] ?? '') !== '') $per = max(0, floatval($entry['fee_per_cm2']));
-    if (($entry['min_fee'] ?? '') !== '') $minimum = max(0, floatval($entry['min_fee']));
-    if (($entry['base_fee'] ?? '') !== '') $baseFee = max(0, floatval($entry['base_fee']));
-    if (isset($settings['catalog'][$pid]['size_surcharge'][$size])) $sizeFee = max(0, floatval($settings['catalog'][$pid]['size_surcharge'][$size]));
     $frontArea = nb_design_physical_area($settings, ['product_id'=>$pid, 'type'=>$type, 'color'=>$color], 'front');
     $areaCm2 = max(0, ($frontArea['width_mm'] / 10) * ($frontArea['height_mm'] / 10));
-    $printRaw = round($areaCm2 * $per, 2);
-    $printFee = max($minimum, $printRaw);
-    $doubleFee = $twoSided ? max(0, floatval($settings['double_sided_fee'] ?? 0)) : 0;
-    $subtotal = $baseProduct + $sizeFee + $printFee + $baseFee + $doubleFee;
+    $fee = nb_print_fee_parts($settings, $pid, $type, $color, $size, $twoSided, $areaCm2);
+    $subtotal = $baseProduct + $fee['total'];
     $discountPercent = nb_find_bulk_discount_for_quantity($quantity, $settings);
     $discount = round($subtotal * ($discountPercent / 100), 2);
     $unit = max(0, $subtotal - $discount);
     return [
-      'area_cm2'=>$areaCm2, 'per_cm2'=>$per, 'print_raw'=>$printRaw,
-      'minimum'=>$minimum, 'print_fee'=>$printFee, 'base_product'=>$baseProduct,
-      'base_fee'=>$baseFee, 'size_fee'=>$sizeFee, 'double_fee'=>$doubleFee,
+      'area_cm2'=>$areaCm2, 'per_cm2'=>$fee['per'], 'print_raw'=>$fee['raw'],
+      'minimum'=>$fee['minimum'], 'print_fee'=>$fee['print'], 'base_product'=>$baseProduct,
+      'base_fee'=>$fee['base'], 'size_fee'=>$fee['size'], 'double_fee'=>$fee['double'],
       'discount_percent'=>$discountPercent, 'discount'=>$discount,
       'unit_total'=>$unit, 'quantity'=>$quantity, 'total'=>$unit * $quantity,
       'uses_fallback_area'=>$frontArea['mockup_id'] === '',

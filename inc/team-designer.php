@@ -547,6 +547,7 @@ function nb_team_public_data(){
   return [
     'rest'      => esc_url_raw(rest_url('nb/v1/')),
     'nonce'     => wp_create_nonce('wp_rest'),
+    'nonceUrl'  => esc_url_raw(admin_url('admin-ajax.php?action=nb_designer_nonce')),
     'cartUrl'   => function_exists('wc_get_cart_url') ? wc_get_cart_url() : '',
     'catalog'   => $catalog ?: new stdClass(),
     'mockups'   => $mockups ?: new stdClass(),
@@ -665,10 +666,10 @@ function nb_team_upload_path($url, $pattern){
 add_action('before_delete_post', function($post_id){
   if (get_post_type($post_id) !== 'nb_design' || get_post_meta($post_id, 'nb_module', true) !== 'team') return;
   // A játékosfájlok színenként egy tervhez tartoznak, a tervvel együtt törölhetők.
-  $players = json_decode((string)get_post_meta($post_id, 'nb_team_roster_json', true), true);
+  $players = nb_design_json_meta($post_id, 'nb_team_roster_json');
   foreach ((array)$players as $player){
     foreach (['front', 'back'] as $side){
-      $path = nb_team_upload_path($player[$side] ?? '', '/^nb_team_personal_\d+_\d+_(front|back)(-\d+)?\.png$/');
+      $path = nb_team_upload_path($player[$side] ?? '', '/^nb_team_personal_\d+_\d+_(front|back)(-[a-f0-9]{20})?(-\d+)?\.png$/');
       if ($path !== '' && file_exists($path)) wp_delete_file($path);
     }
   }
@@ -685,7 +686,7 @@ add_action('before_delete_post', function($post_id){
     $plain = set_url_scheme($url, 'http');
     if (strpos($plain, $baseurl.'/') !== 0) continue;
     $relative = rawurldecode(substr($plain, strlen($baseurl) + 1));
-    if (strpos($relative, '..') !== false || !preg_match('/^nb_team_print(_back)?_\d+(-\d+)?\.png$/', wp_basename($relative))) continue;
+    if (strpos($relative, '..') !== false || !preg_match('/^nb_team_print(_back)?_\d+(-[a-f0-9]{20})?(-\d+)?\.png$/', wp_basename($relative))) continue;
     $path = wp_normalize_path(trailingslashit($uploads['basedir']).$relative);
     if (file_exists($path)) wp_delete_file($path);
   }
@@ -777,7 +778,8 @@ add_action('admin_post_nb_team_save', function(){
     'preset_ids_known' => array_column(nb_team_default_presets(), 'id'),
   ];
   if (empty($settings['bands'])) $settings['bands'] = nb_team_default_bands();
-  update_option('nb_team_settings', $settings, false);
+  // A csapattervező oldala is tartalmazza az árakat, a tárolt oldalmásolatot frissíteni kell.
+  if (update_option('nb_team_settings', $settings, false)) nb_designer_purge_page_caches();
   wp_safe_redirect(add_query_arg(['page'=>'nb-team-designer', 'updated'=>1], admin_url('admin.php')));
   exit;
 });

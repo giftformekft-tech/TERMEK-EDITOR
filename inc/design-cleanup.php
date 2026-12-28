@@ -18,7 +18,7 @@ add_action('init', function(){
 add_action(NB_DESIGN_CLEANUP_HOOK, 'nb_cleanup_orphan_designs');
 
 if ( ! function_exists('nb_design_file_path_from_url') ) {
-  /** Csak a feltöltési mappán belüli, a bővítmény által írt (nb_ kezdetű) PNG-t adja vissza. */
+  /** Csak a feltöltési mappán belüli, a bővítmény által írt (nb_ kezdetű) képet adja vissza. */
   function nb_design_file_path_from_url($url){
     if (!is_string($url) || $url === '') return '';
     $uploads = wp_upload_dir(null, false);
@@ -27,7 +27,7 @@ if ( ! function_exists('nb_design_file_path_from_url') ) {
     if (strpos($url, $baseurl.'/') !== 0) return '';
     $relative = rawurldecode(substr($url, strlen($baseurl) + 1));
     if ($relative === '' || strpos($relative, '..') !== false) return '';
-    if (!preg_match('/^nb_(preview|print)(_back)?_\d+(-\d+)?\.png$/', wp_basename($relative))) return '';
+    if (!preg_match('/^nb_(preview|print|image)(_back)?_\d+(-[a-f0-9]{20})?(-\d+)?\.(png|jpg|webp|gif)$/', wp_basename($relative))) return '';
     $path = wp_normalize_path(trailingslashit($uploads['basedir']).$relative);
     $base = wp_normalize_path(trailingslashit($uploads['basedir']));
     return strpos($path, $base) === 0 ? $path : '';
@@ -71,6 +71,15 @@ if ( ! function_exists('nb_cleanup_orphan_designs') ) {
         if ($path !== '' && file_exists($path)) {
           wp_delete_file($path);
         }
+      }
+      // A tervbe feltöltött kép közös lehet egy újramentett változattal, azt meg kell tartani.
+      foreach ((array)get_post_meta($design_id, 'nb_layer_image', false) as $url){
+        $others = get_posts([
+          'post_type'=>'nb_design', 'post_status'=>'any', 'fields'=>'ids', 'posts_per_page'=>1,
+          'post__not_in'=>[$design_id], 'meta_query'=>[['key'=>'nb_layer_image', 'value'=>$url]],
+        ]);
+        $path = $others ? '' : nb_design_file_path_from_url($url);
+        if ($path !== '' && file_exists($path)) wp_delete_file($path);
       }
       if (wp_delete_post($design_id, true)) {
         $deleted++;

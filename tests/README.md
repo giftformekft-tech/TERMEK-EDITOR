@@ -8,6 +8,8 @@ $env:FABRIC_JS_PATH = 'path/to/fabric-5.3.0.min.js'
 node tests/studio-smoke.cjs
 node tests/appearance-preview.cjs
 node tests/team-smoke.cjs
+node tests/order-client.cjs
+php tests/order-flow.php
 ```
 
 `PLAYWRIGHT_MODULE` is optional when `playwright` resolves normally. `CHROME_PATH` optionally selects a Chrome executable. Fabric is the same 5.3.0 browser dependency already loaded by the plugin.
@@ -21,6 +23,12 @@ Mobile coverage also checks the five-tab bar without horizontal scrolling, that 
 The appearance test uses the real admin preview markup and script with form fixtures. It verifies changing primary/secondary colors, square corners, and restoring defaults without submitting a form.
 
 The team designer test (`team-smoke.cjs`) needs PHP on the path (or `PHP_BINARY`): `tests/render-team-page.php` renders the real `/csapatruha-tervezo/` template with the module's own settings code and admin-style choice texts and a large image below the cards. It then runs that template, stylesheet and script with an in-memory catalog and a mocked order endpoint. It checks the mode choice, the work-only presets, the logo preset (file chooser, 9×9 cm at the left chest), editing a back text that keeps its preset width, the print price groups, the colour × size quantities with the discount on product + print, the contrast warning, cart failure and success with the full request body (rows, per-colour previews, ~300 dpi print files), the own image upload, a kids shirt added to the same order (scaled to its smaller print area, read-only preview, its own sizes, prices and print files, one band for the combined quantity), the roster as step 3 with the quantities summed in step 4 and back to the editable grid when the name fields are removed (name, number, size and colour per shirt, the active player shown on the canvas and its side, duplicate number warning, the name/number surcharge, the shared print without names and one name/number file per player), restoring a draft with its roster after reload, and phone widths 390 and 320 without horizontal scrolling.
+
+The team test starts with an expired nonce, so a passing order also proves the refresh and retry.
+
+`order-client.cjs` covers the ordering path of the main designer: the print fee, size and back-side surcharge shown before ordering, an expired nonce, the design key sent to the cart, the ~300 dpi print file, a preview without the print area frame, a back-only design, and a 10 MB photo (re-encoding, undo and redo, draft restored from IndexedDB, a request that fits a small host).
+
+`order-flow.php` needs only PHP with GD. It runs the plugin's own save, cart, price, access and clean-up code against small stand-ins for the WordPress and WooCommerce functions, including the unslashing in `wp_insert_post`, repeated cart recalculation and same-named cart fees. `NB_INC=path/to/other/inc` runs it against another copy of the code.
 
 `minify-check.php` runs every plugin script through `matthiasmullie/minify` (the minifier LiteSpeed Cache uses for "JS Minify") and checks the output with `node --check`. A misread regular expression such as `/^image\//` turned into a syntax error on the live site and stopped the whole designer. Clone `matthiasmullie/minify` and `matthiasmullie/path-converter`, then:
 

@@ -1154,94 +1154,27 @@ if (! function_exists('nb_render_cart_item_preview_thumbnail')) {
   }
 }
 
-if (! function_exists('nb_update_store_api_cart_item_image')) {
-  function nb_update_store_api_cart_item_image($response, $cart_item, $request){
-    if (! is_array($response)){
-      return $response;
+if (! function_exists('nb_store_api_cart_item_images')) {
+  /**
+   * A blokkos kosár és pénztár képei: a termékfotó helyett a megtervezett darab előnézete.
+   * A WooCommerce 9.6-tól érhető el; olyan képobjektumot vár, amelynek van azonosítója és érvényes címe.
+   */
+  function nb_store_api_cart_item_images($images, $cart_item, $cart_item_key = ''){
+    $preview = nb_get_cart_item_preview_url($cart_item);
+    if ($preview === '' || strpos($preview, 'data:') === 0){
+      return $images;
     }
-
-    if (empty($response['key'])){
-      return $response;
-    }
-
-    $stored_cart_item = null;
-
-    if (is_object($cart_item)){
-      if (is_callable([$cart_item, 'get_cart_item'])){
-        $stored_cart_item = $cart_item->get_cart_item();
-      } elseif (is_callable([$cart_item, 'get_item'])){
-        $stored_cart_item = $cart_item->get_item();
-      } elseif (is_callable([$cart_item, 'to_legacy_cart_item'])){
-        $stored_cart_item = $cart_item->to_legacy_cart_item();
-      }
-    } elseif (is_array($cart_item)){
-      $stored_cart_item = $cart_item;
-    }
-
-    if (! is_array($stored_cart_item)){
-      if (! function_exists('WC')){
-        return $response;
-      }
-
-      $cart = WC()->cart;
-      if (! $cart || ! is_a($cart, 'WC_Cart') || ! is_callable([$cart, 'get_cart_item'])){
-        return $response;
-      }
-
-      $stored_cart_item = $cart->get_cart_item($response['key']);
-      if (! is_array($stored_cart_item)){
-        return $response;
-      }
-    }
-
-    $preview = nb_get_cart_item_preview_url($stored_cart_item);
-    if ($preview === ''){
-      return $response;
-    }
-
-    $alt = '';
-    if (! empty($stored_cart_item['data']) && is_object($stored_cart_item['data']) && is_a($stored_cart_item['data'], 'WC_Product')){
-      $alt = $stored_cart_item['data']->get_name();
-    }
-
-    $image_data = nb_generate_cart_item_preview_image($preview, $alt);
-    if (empty($image_data)){
-      return $response;
-    }
-
-    if (! empty($response['images']) && is_array($response['images'])){
-      foreach ($response['images'] as $index => $image){
-        if (! is_array($image)){
-          continue;
-        }
-
-        $response['images'][$index] = array_merge($image, $image_data);
-      }
-    } else {
-      $response['images'] = [$image_data];
-    }
-
-    if (! empty($response['images']) && is_array($response['images'])){
-      $first_key = function_exists('array_key_first') ? array_key_first($response['images']) : null;
-      if ($first_key !== null && isset($response['images'][$first_key]) && is_array($response['images'][$first_key])){
-        $response['image'] = $response['images'][$first_key];
-      } else {
-        $first_image = reset($response['images']);
-        if (is_array($first_image)){
-          $response['image'] = $first_image;
-        }
-      }
-    }
-
-    if (! empty($image_data['src'])){
-      $image_src = (string) $image_data['src'];
-      $escaped_src = (strpos($image_src, 'data:') === 0) ? $image_src : esc_url($image_src);
-      if ($escaped_src !== ''){
-        $response['images_html'] = '<img src="'.$escaped_src.'" alt="'.esc_attr($image_data['alt']).'" class="nb-cart-item-thumbnail" loading="lazy" decoding="async" />';
-      }
-    }
-
-    return $response;
+    $name = ! empty($cart_item['data']) && is_a($cart_item['data'], 'WC_Product') ? $cart_item['data']->get_name() : '';
+    $first = is_array($images) ? reset($images) : null;
+    return [(object)[
+      'id'        => is_object($first) && isset($first->id) ? intval($first->id) : 0,
+      'src'       => $preview,
+      'thumbnail' => $preview,
+      'srcset'    => '',
+      'sizes'     => '',
+      'name'      => $name,
+      'alt'       => $name,
+    ]];
   }
 }
 
@@ -1253,7 +1186,7 @@ add_action('after_setup_theme', function(){
   add_filter('woocommerce_checkout_cart_item_thumbnail', 'nb_render_cart_item_preview_thumbnail', $priority, 3);
 }, 100);
 
-add_filter('woocommerce_store_api_cart_item', 'nb_update_store_api_cart_item_image', 10, 3);
+add_filter('woocommerce_store_api_cart_item_images', 'nb_store_api_cart_item_images', 10, 3);
 
 add_action('admin_head', function(){
   if (! function_exists('get_current_screen')){

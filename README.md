@@ -22,6 +22,20 @@ A `/tervezd-meg/` oldal tervezője egyetlen, mobilra és asztali gépre egyarán
 - A stíluslap akkor is betöltődik, ha a fejlécből kimarad (oldalépítő, sablon, gyorsító bővítmény külön mobil gyorsítótárral vagy „nem használt CSS eltávolításával”): ilyenkor a shortcode a tervező elé is kiírja, és ha az oldalon mégsem érvényesül, a script maga tölti be. A CSS és JS verziója a fájl módosítási idejét is tartalmazza, így frissítés után nem marad régi példány a gyorsítótárban. A tervező gombjai a téma mobilos „teljes szélességű gomb” szabályától sem nyúlnak meg.
 - A bővítmény frissítése után az első kérésnél egyszer kiürül a gyorsító bővítmények (LiteSpeed, WP Rocket, W3TC, WP Super Cache, WP Fastest Cache, SiteGround, Autoptimize, Breeze, Cache Enabler, Hummingbird, Nginx Helper) oldal-gyorsítótára, hogy ne maradjon régi, a már nem létező CSS-re hivatkozó (pl. mobil) oldalmásolat.
 
+## Rendelés és ár a fő tervezőben (2.5)
+
+- **Darabár:** a termék ára + az egyedi nyomat díja (cm² alapú, minimummal, típus|szín szerinti saját árral) + méretfelár + kétoldalas felár. A díj minden darabra jár, a kosárban a termék egységárának része, és a tételnél „Egyedi nyomat: … Ft / db, az ár része” sorként is látszik. Külön „Egyedi nyomat” kosárdíj nincs.
+- **Áfa:** a nyomat a termékkel együtt adózik. Ha a bolt bruttó árakkal dolgozik, az adminban megadott díj is bruttó.
+- A tervező ugyanazt a bontást mutatja (alapár, egyedi nyomat, méretfelár, kétoldalas felár, darabár), mint amit a kosár számol; mindkettő és az admin kalkulátor is az `nb_print_fee_parts()` függvényt használja.
+- **Mennyiségi kedvezmény:** a kosárban lévő aktuális darabszám számít, utólagos módosításkor is. Az azonos terv különböző méretei összeadódnak.
+- **Méret:** csak a terméknél beállított méret rendelhető, ezt a szerver is ellenőrzi.
+- **Nyomdai fájl:** a mockupnál beállított felbontással készül (30 cm széles felületnél 300 dpi, kb. 3540 képpont). Ha a tárhely `post_max_size` vagy `memory_limit` értéke kevés, a fájl kisebb lesz, a képpontban mért mérete az adminban a rendelésnél, a letöltő hivatkozás mellett látszik. Ajánlott: legalább 64 MB és 256 MB.
+- **Képek:** a 4 MB-nál nagyobb fotót a böngésző a nyomtatáshoz elegendő méretre kódolja. A tervbe tett képek külön fájlba kerülnek (`nb_image_…`), nem az adatbázisba.
+- **Hozzáférés:** vásárlói tervet csak a bejelentkezett tulajdonosa és az admin nyithat meg; a vendég a mentéskor kapott kulccsal teheti kosárba. A fájlnevek véletlenszerűek.
+- **Gyorsítótár:** a tervező oldala tárolható. Ha az oldalba írt biztonsági kód lejárt, a script frisset kér az `admin-ajax.php` címről, és megismétli a kérést. A beállítások vagy egy tervezhető termék árának módosítása üríti a gyorsító bővítmények oldal-gyorsítótárát.
+- **Piszkozat:** a nagy képes terv a böngésző IndexedDB-tárába kerül; ha oda sem fér be, a vevő figyelmeztetést kap.
+- A 2.5 előtt mentett tervek elveszett ékezeteit a bővítmény megnyitáskor és árazáskor helyreállítja; az akkor elveszett sortörések nem állíthatók vissza.
+
 ## Csapatruha tervező (2.3)
 
 Külön modul a `/csapatruha-tervezo/` oldalon (`[nb_team_designer]` shortcode). Az oldal automatikusan létrejön; a webhely menüjébe a Megjelenés → Menük oldalon vehető fel. Az eredeti `/tervezd-meg/` tervezőt nem érinti, a beállításait csak olvassa (termékek, színek, méretek, mockupok, kedvezménysávok).
@@ -46,7 +60,7 @@ Az eredeti tervezőben a százalékos mennyiségi kedvezmény a termék és a ho
 
 **Új tervezhető termék** (Terméktervező → Termékek, legfelül „＋ Új termék”, vagy az Áttekintés gyors műveleteiből): egy lépésben létrehoz egy egyszerű WooCommerce terméket (név, alapár, méretek; alapból rejtve a bolt listáiból), felveszi a tervező termékei közé, és a megadott tervezői típust hozzá köti (új típust is felvesz). Utána a megnyíló oldalon csak a mockupokat kell a színekhez rendelni. A termék színei a típus színei (Típusok és színek). Egy Csapatruha tervező termékhez a Csapatruha tervező oldalon is fel kell venni, és megadni a sávárait. A termék és típus hiányának okát a Csapatruha tervező oldal Termékek részének táblázata mutatja.
 
-Árak röviden: a fő tervezőben a WooCommerce termék ára (alapár) + a nyomtatási díj (cm² alapú, minimum, kétoldalas felár) − mennyiségi kedvezmény, plusz a termékenkénti méretfelár. A csapattervezőben a Csapatruha tervező oldalon megadott sávár számít (nyomással együtt); a WooCommerce-ár csak akkor, ha ott nincs ár.
+Árak röviden: a fő tervezőben darabonként a WooCommerce termék ára (alapár) + a nyomtatási díj (cm² alapú, minimum, kétoldalas felár) + a termékenkénti méretfelár, ebből jön le a mennyiségi kedvezmény. A csapattervezőben a Csapatruha tervező oldalon megadott sávár számít (nyomással együtt); a WooCommerce-ár csak akkor, ha ott nincs ár.
 
 ## Admin felület (2.4)
 

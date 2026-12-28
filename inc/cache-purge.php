@@ -29,6 +29,31 @@ function nb_designer_purge_page_caches(){
   do_action('rt_nginx_helper_purge_all');
 }
 
+/**
+ * A tervező oldala a termékárakat is tartalmazza: ha egy tervezhető termék (vagy variációja)
+ * ára megváltozik, a tárolt oldalmásolat már rossz árat mutatna.
+ */
+add_action('updated_post_meta', function($meta_id, $post_id, $meta_key){
+  static $purged = false;
+  if ($purged || $meta_key !== '_price') return;
+  $settings = nb_get_settings([]);
+  $products = array_map('absint', array_keys((array)($settings['catalog'] ?? [])));
+  if (!in_array(absint($post_id), $products, true) && !in_array(absint(wp_get_post_parent_id($post_id)), $products, true)) return;
+  $purged = true;
+  nb_designer_purge_page_caches();
+}, 10, 3);
+
+/**
+ * Friss biztonsági kód a gyorsítótárból kiszolgált oldalakhoz. Az oldalba írt kód legfeljebb
+ * 24 óráig él, a tárolt oldal tovább is; az admin-ajax válaszát a gyorsítók nem tárolják.
+ */
+function nb_designer_ajax_fresh_nonce(){
+  nocache_headers();
+  wp_send_json(['nonce'=>wp_create_nonce('wp_rest')]);
+}
+add_action('wp_ajax_nb_designer_nonce', 'nb_designer_ajax_fresh_nonce');
+add_action('wp_ajax_nopriv_nb_designer_nonce', 'nb_designer_ajax_fresh_nonce');
+
 add_action('init', function(){
   if (!defined('NB_DESIGNER_VERSION')) return;
   if (get_option('nb_designer_purged_version') === NB_DESIGNER_VERSION) return;

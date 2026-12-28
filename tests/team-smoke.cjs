@@ -10,7 +10,7 @@ assert.ok(fs.existsSync(fabricPath), 'Set FABRIC_JS_PATH to Fabric.js 5.3.0 (the
 
 const area = { id: 'area_front', role: 'front', x: 145, y: 170, w: 190, h: 253, canvas_w: 480, canvas_h: 640, width_mm: 300, height_mm: 400, dpi: 300 };
 const fixture = {
-  rest: 'http://nb.test/api/', nonce: 'test', cartUrl: 'http://nb.test/cart-confirmed',
+  rest: 'http://nb.test/api/', nonce: 'expired', nonceUrl: 'http://nb.test/ajax?action=nb_designer_nonce', cartUrl: 'http://nb.test/cart-confirmed',
   catalog: { 1: {
     id: 1, title: 'Prémium póló', types: ['Póló'], colors: ['Zöld', 'Kék', 'Fekete'], colors_by_type: { 'póló': ['Zöld', 'Kék', 'Fekete'] },
     sizes: ['S', 'M', 'L', 'XL'],
@@ -69,7 +69,10 @@ const text = async (page, id) => (await page.locator('#' + id).textContent()).re
     if (u.pathname === '/tmp/ui-qa/fabric.min.js') return route.fulfill({ path: fabricPath, contentType: 'application/javascript' });
     if (u.pathname === '/shirt.svg') return route.fulfill({ contentType: 'image/svg+xml', body: shirt });
     if (u.pathname === '/card-12.svg') return route.fulfill({ contentType: 'image/svg+xml', body: banner });
+    // Gyorsítótárból jövő oldal: a rendelés csak a frissen kért biztonsági kóddal megy át.
+    if (u.pathname === '/ajax') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ nonce: 'fresh' }) });
     if (u.pathname === '/api/team/order') {
+      if (route.request().headers()['x-wp-nonce'] !== 'fresh') return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 'rest_cookie_invalid_nonce', message: 'Cookie check failed' }) });
       orderBody = JSON.parse(route.request().postData());
       return route.fulfill({ status: orderStatus, contentType: 'application/json', body: JSON.stringify(orderStatus === 200 ? { ok: true, redirect: 'http://nb.test/cart-confirmed' } : { message: 'Tesztelt kosárhiba' }) });
     }

@@ -538,12 +538,20 @@
             <span>Alapár</span>
             <span id="nb-price-base">—</span>
           </div>
+          <div class="nb-price-line" id="nb-price-print-row" hidden>
+            <span>Egyedi nyomat</span>
+            <span id="nb-price-print">+0 Ft</span>
+          </div>
+          <div class="nb-price-line" id="nb-price-size-row" hidden>
+            <span>Méretfelár</span>
+            <span id="nb-price-size">+0 Ft</span>
+          </div>
           <div class="nb-price-line nb-price-line--surcharge" id="nb-price-surcharge-row" hidden>
             <span>Kétoldalas felár</span>
             <span id="nb-price-surcharge">+0 Ft</span>
           </div>
           <div class="nb-price-total">
-            <span>Végösszeg</span>
+            <span>Darabár</span>
             <span id="nb-price-total">—</span>
           </div>
         </div>
