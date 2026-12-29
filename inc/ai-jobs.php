@@ -42,7 +42,7 @@ function nb_ai_prepare_request($params, $settings){
   if (!$recolor && (!isset($tools[$tool]) || $tool === 'background')) return new WP_Error('nb_ai_tool', 'Ismeretlen eszköz.', ['status'=>400]);
   // Az átszínezés egy itt készült képet igazít másik pólóhoz: annak jár, aki képet is készíthet.
   $allowed = $recolor
-    ? array_filter(['design','portrait','cartoon','caricature','gift'], function($key) use ($settings){ return nb_ai_can($key, $settings); })
+    ? array_filter(array_diff(array_keys($tools), ['background']), function($key) use ($settings){ return nb_ai_can($key, $settings); })
     : nb_ai_can($tool, $settings);
   if (!$allowed) return new WP_Error('nb_ai_access', 'Ez a funkció most nem érhető el.', ['status'=>403]);
 
@@ -62,10 +62,11 @@ function nb_ai_prepare_request($params, $settings){
     return new WP_Error('nb_ai_blocked', 'Védett figurát, márkát vagy klubot nem készíthetünk („'.$word.'”). Írd le inkább saját szavaiddal, milyen hangulatú képet szeretnél.', ['status'=>422]);
   }
 
-  $styles = $tool === 'gift' ? nb_ai_styles('gift', $settings) : ($tool === 'portrait' ? nb_ai_styles('portrait', $settings) : []);
-  if ($styles) {
+  $kind = nb_ai_style_kinds()[$tool] ?? '';
+  if ($kind !== '') {
+    $styles = nb_ai_styles($kind, $settings);
     $style = $styles[sanitize_key($params['style'] ?? '')] ?? null;
-    if (!$style) return new WP_Error('nb_ai_style', 'Válassz stílust.', ['status'=>400]);
+    if (!$style) return new WP_Error('nb_ai_style', $kind === 'role' ? 'Válassz figurát.' : 'Válassz stílust.', ['status'=>400]);
     if (!empty($style['caption']) && $data['caption'] === '') return new WP_Error('nb_ai_caption', 'Ehhez a stílushoz kell felirat. Válassz egyet, vagy írj sajátot.', ['status'=>400]);
     $data['style'] = $style['name'];
     $data['style_prompt'] = $style['prompt'];

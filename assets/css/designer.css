@@ -1018,6 +1018,7 @@
 
 #nb-designer .nb-ai-view { display: grid; gap: 16px; }
 #nb-designer .nb-ai-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#nb-designer .nb-ai-tools > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 #nb-designer .nb-ai-back { justify-self: start; min-height: 40px; padding-inline: 8px 12px; }
 #nb-designer #nb-ai-panel a { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 

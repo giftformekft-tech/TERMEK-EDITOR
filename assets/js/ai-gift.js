@@ -15,16 +15,18 @@
 
   const STORE_KEY = 'nb_ai_gift_v1';
   const OTHER = '__egyeb';
-  const PHOTO_TOOLS = { caricature: ['Karikatúra', 'Vicces, szerethető túlzás'], cartoon: ['Rajzfilmfigura', 'Vidám rajzolt figura'], portrait: ['Portré', 'Művészi stílusokban'] };
+  const PHOTO_TOOLS = { caricature: ['Karikatúra', 'Vicces, szerethető túlzás'], role: ['Vicces szerepek', 'Király, űrhajós, kalóz…'], cartoon: ['Rajzfilmfigura', 'Vidám rajzolt figura'], portrait: ['Portré', 'Művészi stílusokban'] };
   const photoTools = Object.keys(PHOTO_TOOLS).filter(tool => cfg.tools.indexOf(tool) !== -1);
   const VISIBLE_STYLES = 6;
+  // Ezeknél a fotós eszközöknél a vevő egy képes listából választ, a többi kérdés elmarad: [állapotmező, cím, hiányzó választás].
+  const PICK = { portrait: ['photoStyle', 'Stílus', 'Válassz stílust.'], role: ['photoRole', 'Kinek a bőrébe bújjon?', 'Válassz figurát.'] };
 
   const esc = value => String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
   const fresh = () => ({
     v: 1, at: Date.now(), step: 'form', tab: 'help', read: false,
     recipient: '', topic: '', topicText: '', occasion: '', style: (cfg.styles.gift[0] || {}).id || '', caption: '', ownCaption: false, wish: '',
-    tone: 'dark', text: '', shift: 0, photoTool: photoTools[0] || '', photoStyle: (cfg.styles.portrait[0] || {}).id || '',
+    tone: 'dark', text: '', shift: 0, photoTool: photoTools[0] || '', photoStyle: (cfg.styles.portrait[0] || {}).id || '', photoRole: (cfg.styles.role[0] || {}).id || '',
     jobs: [], sel: [0, 0], pending: null
   });
   let S = fresh();
@@ -111,7 +113,8 @@
   function styleCards(kind, current, action) {
     const list = cfg.styles[kind];
     const index = list.findIndex(style => style.id === current);
-    const open = allStyles || index >= VISIBLE_STYLES;
+    // A figurákból kevés van, azok mind látszanak.
+    const open = allStyles || kind === 'role' || index >= VISIBLE_STYLES;
     const cards = list.slice(0, open ? list.length : VISIBLE_STYLES).map(style => `<button type="button" class="ng-style" data-ng-act="${action}" data-id="${esc(style.id)}" aria-pressed="${style.id === current}">${style.image ? `<img src="${esc(style.image)}" alt="" loading="lazy">` : ''}<span>${esc(style.name)}</span></button>`).join('');
     return `<div class="ng-styles">${cards}</div>${open || list.length <= VISIBLE_STYLES ? '' : '<button type="button" class="ng-link" data-ng-act="all">Több stílus</button>'}`;
   }
@@ -154,18 +157,20 @@
   }
 
   function photoForm() {
+    const pick = PICK[S.photoTool];
     return `<div class="ng-photo">${photo ? `<img src="${photo}" alt="A kiválasztott fotó">` : ''}<label class="ng-file${photo ? ' ng-file--small' : ''}"><input type="file" id="ng-file" accept="image/jpeg,image/png,image/webp"><b>${photo ? 'Másik fotó' : 'Fotó kiválasztása'}</b>${photo ? '' : '<small>Szemből készült, éles képpel lesz a legjobb.</small>'}</label></div>
       <h3>Mi legyen belőle?</h3>
-      <div class="ng-kinds">${photoTools.map(tool => `<button type="button" class="ng-kind" data-ng-act="kind" data-id="${tool}" aria-pressed="${S.photoTool === tool}">${cfg.tool_images[tool] ? `<img src="${esc(cfg.tool_images[tool])}" alt="">` : ''}<span><b>${PHOTO_TOOLS[tool][0]}</b><small>${PHOTO_TOOLS[tool][1]}</small></span></button>`).join('')}</div>
-      ${S.photoTool === 'portrait' ? `<h3>Stílus</h3>${styleCards('portrait', S.photoStyle, 'photoStyle')}` : whoFields(false)}
+      <div class="ng-kinds${photoTools.length === 4 ? ' ng-kinds--pairs' : ''}">${photoTools.map(tool => `<button type="button" class="ng-kind" data-ng-act="kind" data-id="${tool}" aria-pressed="${S.photoTool === tool}">${cfg.tool_images[tool] ? `<img src="${esc(cfg.tool_images[tool])}" alt="">` : ''}<span><b>${PHOTO_TOOLS[tool][0]}</b><small>${PHOTO_TOOLS[tool][1]}</small></span></button>`).join('')}</div>
+      ${pick ? `<h3>${pick[1]}</h3>${styleCards(S.photoTool, S[pick[0]], pick[0])}` : whoFields(false)}
       ${captionField()}${toneField()}
       <label class="ng-check"><input type="checkbox" id="ng-consent"${consent ? ' checked' : ''}><span>Hozzájárulok, hogy a fotót a minta elkészítéséhez az OpenAI feldolgozza. Ha gyerek van rajta, a szülője is beleegyezett. A fotót utána töröljük.${privacyUrl ? ` <a href="${esc(privacyUrl)}" target="_blank" rel="noopener">Adatkezelés</a>` : ''}</span></label>
       ${makeRow()}`;
   }
 
   function samplePreview() {
-    if (S.tab === 'photo' && S.photoTool !== 'portrait') return tee(cfg.tool_images[S.photoTool] || '', S.tone, '');
-    const style = S.tab === 'photo' ? styleOf('portrait', S.photoStyle) : styleOf('gift', S.style);
+    const pick = PICK[S.photoTool];
+    if (S.tab === 'photo' && !pick) return tee(cfg.tool_images[S.photoTool] || '', S.tone, '');
+    const style = S.tab === 'photo' ? styleOf(S.photoTool, S[pick[0]]) : styleOf('gift', S.style);
     if (!style) return tee('', S.tone, '');
     return tee((S.tone === 'light' && style.light) || style.image, S.tone, '');
   }
@@ -228,14 +233,15 @@
   function request() {
     const base = { context: 'gift', tone: S.tone, caption: S.caption.trim() };
     if (S.tab === 'photo') {
-      const plain = S.photoTool === 'portrait';
-      return Object.assign(base, { tool: S.photoTool, style: S.photoStyle, recipient: plain ? '' : S.recipient, topic: plain ? '' : topicName(), occasion: plain ? '' : S.occasion });
+      const pick = PICK[S.photoTool];
+      const plain = !!pick;
+      return Object.assign(base, { tool: S.photoTool, style: pick ? S[pick[0]] : '', recipient: plain ? '' : S.recipient, topic: plain ? '' : topicName(), occasion: plain ? '' : S.occasion });
     }
     return Object.assign(base, { tool: 'gift', recipient: S.recipient, topic: topicName(), occasion: S.occasion, style: S.style, wish: S.wish.trim() });
   }
 
   /** Az űrlap válaszai, hogy a „Módosítok rajta” pontosan ide térjen vissza. */
-  const answers = () => ({ tab: S.tab, recipient: S.recipient, topic: S.topic, topicText: S.topicText, occasion: S.occasion, style: S.style, caption: S.caption, wish: S.wish, tone: S.tone, photoTool: S.photoTool, photoStyle: S.photoStyle });
+  const answers = () => ({ tab: S.tab, recipient: S.recipient, topic: S.topic, topicText: S.topicText, occasion: S.occasion, style: S.style, caption: S.caption, wish: S.wish, tone: S.tone, photoTool: S.photoTool, photoStyle: S.photoStyle, photoRole: S.photoRole });
 
   async function make(params, form) {
     const withPhoto = params.tool !== 'gift';
@@ -317,6 +323,7 @@
     },
     style(btn) { S.style = btn.dataset.id; message = ''; draw(); focusStyle(btn); },
     photoStyle(btn) { S.photoStyle = btn.dataset.id; message = ''; draw(); focusStyle(btn); },
+    photoRole(btn) { S.photoRole = btn.dataset.id; message = ''; draw(); focusStyle(btn); },
     all() { allStyles = true; draw(); },
     kind(btn) { S.photoTool = btn.dataset.id; message = ''; draw(); },
     tone(btn) { S.tone = btn.dataset.id; draw(); },
@@ -327,7 +334,8 @@
       const isPhoto = S.tab === 'photo';
       if (isPhoto) {
         if (!photo) { say('Válassz egy fotót.'); return; }
-        if (S.photoTool === 'portrait' && !styleOf('portrait', S.photoStyle)) { say('Válassz stílust.'); return; }
+        const pick = PICK[S.photoTool];
+        if (pick && !styleOf(S.photoTool, S[pick[0]])) { say(pick[2]); return; }
         if (!consent) { say('A fotóhoz pipáld be a hozzájárulást.'); return; }
       } else {
         if (!S.recipient || !topicName()) { missing = true; say('Még azt add meg, kinek lesz, és mi a hobbija vagy a munkája.'); return; }

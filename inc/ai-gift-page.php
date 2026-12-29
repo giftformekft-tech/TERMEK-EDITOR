@@ -44,6 +44,9 @@ function nb_ai_designer_tools(){
   $settings = nb_ai_settings();
   $tools = [];
   foreach (array_keys(nb_ai_tools()) as $tool) {
+    // Üres stíluslistával (az adminban mindet kikapcsolták) a fotós eszköznek nincs értelme.
+    $kind = nb_ai_style_kinds()[$tool] ?? '';
+    if ($tool !== 'gift' && $kind !== '' && !nb_ai_styles($kind, $settings)) continue;
     if (nb_ai_can($tool, $settings)) $tools[] = $tool;
   }
   return $tools;
@@ -63,8 +66,8 @@ function nb_ai_client_config(){
     'nonce'        => wp_create_nonce('wp_rest'),
     'nonce_url'    => esc_url_raw(admin_url('admin-ajax.php?action=nb_designer_nonce')),
     'tools'        => nb_ai_designer_tools(),
-    'styles'       => ['gift'=>$styles('gift'), 'portrait'=>$styles('portrait')],
-    'tool_images'  => ['portrait'=>nb_ai_sample_image('popart'), 'cartoon'=>nb_ai_sample_image('eszkoz-rajzfilm'), 'caricature'=>nb_ai_sample_image('eszkoz-karikatura')],
+    'styles'       => array_map($styles, nb_ai_style_kinds()),
+    'tool_images'  => ['portrait'=>nb_ai_sample_image('popart'), 'role'=>nb_ai_sample_image('szerep-kiraly'), 'cartoon'=>nb_ai_sample_image('eszkoz-rajzfilm'), 'caricature'=>nb_ai_sample_image('eszkoz-karikatura')],
     'gift_url'     => nb_ai_gift_url(),
     'designer_url' => nb_ai_designer_url(),
     'login_url'    => esc_url_raw($login),

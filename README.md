@@ -29,13 +29,13 @@ Képkészítés az OpenAI API-val. Alapból **csak az admin látja**; a vásárl
 **A `/tervezd-meg/` tervező „AI kép” paneljén:**
 
 - **Képtervezés:** egy szövegmező, a vevő leírása alapján készül egy átlátszó hátterű minta. Az idézőjelbe tett szöveg felirat lesz.
-- **Portré** (16 stílus), **Rajzfilmfigura**, **Karikatúra** (címzett és alkalom választható): feltöltött fotóból vagy a terven kijelölt képből.
+- **Portré** (17 stílus), **Vicces szerepek** (8 figura: király, űrhajós, kalóz…; emberrel és állattal is), **Rajzfilmfigura**, **Karikatúra** (címzett és alkalom választható): feltöltött fotóból vagy a terven kijelölt képből.
 - **Háttér törlése:** a vevő böngészőjében fut (`assets/js/ai-cutout.js`), nem kerül pénzbe, és a fotó nem hagyja el a gépét. A kijelölt képnél a Formázás panelen is ott a gomb.
 - Ha a vevő világosról sötét színre vált (vagy fordítva), a tervező felajánlja a minta átszínezését.
 
 **AI ajándéktervező** az `/ai-ajandektervezo/` oldalon (`[nb_ai_gift]`, magától létrejön; a webhely menüjébe a Megjelenés → Menük oldalon vehető fel):
 
-- Három út: „Segítsetek kitalálni!” (kinek, hobbi, stílus, felirat), „Leírom az ötletem!” (a szövegmodell kitölti belőle az űrlapot), „Fényképből” (karikatúra, rajzfilmfigura, portré).
+- Három út: „Segítsetek kitalálni!” (kinek, hobbi, stílus, felirat), „Leírom az ötletem!” (a szövegmodell kitölti belőle az űrlapot), „Fényképből” (karikatúra, vicces szerepek, rajzfilmfigura, portré).
 - A „Pólóra teszem” átviszi a mintát a tervezőbe, ott a „Mégis másik mintát kérek” gomb hoz vissza; a válaszok és a minták megmaradnak, az új minta a régi helyére kerül.
 - Védett figurát, márkát, hírességet nem rajzol (tiltólista + az OpenAI szűrője).
 - Amíg nem „Mindenki” látja, az oldal `noindex`.
@@ -48,6 +48,8 @@ Képkészítés az OpenAI API-val. Alapból **csak az admin látja**; a vásárl
 - Az Áttekintés fülön látszik a havi költség, a kérések száma és a hibák oka.
 
 **Tárolás:** a vevő fotója a kép elkészülte után azonnal törlődik. A minták az `uploads/nb-ai/` mappában vannak, közvetlenül nem érhetők el; amelyiket a vevő a tervre teszi, az a tervvel mentődik, a többi 24 óra után törlődik (állítható). A naplóból a szövegek ugyanekkor, a vevőre utaló azonosítók 2 nap után tűnnek el, utána csak a költség marad.
+
+**Stílusok és figurák:** az AI képek → Stílusok fülön mindegyiknek átírható a neve, a képkészítőnek szóló leírása és a mintaképe, kikapcsolható vagy törölhető, és új is felvehető. Ha egy frissítés új gyári stílust hoz, az a saját lista végére kerül; amit az admin törölt, nem jön vissza. Létező játék, film vagy márka nevét ne használd stílusnévnek.
 
 **Felirattár:** a Témák és feliratok fülön témánként „igazolt” és „ötlet” feliratok. Az előre felvettek mind saját ötletek, nincs mögöttük piackutatás; ami beválik, átteendő az igazoltak közé, és onnantól az kerül előre.
 

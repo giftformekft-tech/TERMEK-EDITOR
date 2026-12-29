@@ -59,6 +59,7 @@ $nb_ai_panel = (bool)array_diff($nb_ai_tools, ['gift']);
     <symbol id="nb-i-shape-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20Z"/></symbol>
     <symbol id="nb-i-sparkle" viewBox="0 0 24 24"><path d="M10 5c.8 5 3 7.2 8 8-5 .8-7.2 3-8 8-.8-5-3-7.2-8-8 5-.8 7.2-3 8-8Z"/><path d="M19 2v5M16.5 4.5h5"/></symbol>
     <symbol id="nb-i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c1-4 4-6 7.5-6s6.5 2 7.5 6"/></symbol>
+    <symbol id="nb-i-crown" viewBox="0 0 24 24"><path d="M4 17.5 3 7l5 4 4-6.5L16 11l5-4-1 10.5Z"/><path d="M4.5 20.5h15"/></symbol>
     <symbol id="nb-i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14c1 1.7 2.4 2.5 4 2.5s3-.8 4-2.5M9 9.5v.01M15 9.5v.01"/></symbol>
     <symbol id="nb-i-star-face" viewBox="0 0 24 24"><path d="M12 21c-4.5 0-8-3-8-7 0-3 .5-7 0-10l5 2.5a9 9 0 0 1 6 0L20 4c-.5 3 0 7 0 10 0 4-3.5 7-8 7Z"/><path d="M9 12.5v.01M15 12.5v.01M9 16c2 1.5 4 1.5 6 0"/></symbol>
     <symbol id="nb-i-cutout" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.5 16M20 20 8.5 8"/></symbol>

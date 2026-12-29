@@ -11,6 +11,7 @@ function nb_ai_tools(){
   return [
     'design'     => ['label'=>'Képtervezés',      'note'=>'A vevő leírja, mit szeretne, és abból készül a kép.', 'photo'=>false],
     'portrait'   => ['label'=>'Portré',           'note'=>'Portré fotóból, a „portré” stílusok valamelyikében.', 'photo'=>true],
+    'role'       => ['label'=>'Vicces szerepek',  'note'=>'A fotón lévő ember vagy állat egy kész figura bőrébe bújik: király, űrhajós, kalóz…', 'photo'=>true],
     'cartoon'    => ['label'=>'Rajzfilmfigura',   'note'=>'Rajzfilmfigura a feltöltött fotó alapján.', 'photo'=>true],
     'caricature' => ['label'=>'Karikatúra',       'note'=>'Vicces karikatúra fotóból.', 'photo'=>true],
     'background' => ['label'=>'Háttér törlése',   'note'=>'A vevő böngészőjében fut, nem kerül pénzbe.', 'photo'=>true],
@@ -48,13 +49,40 @@ function nb_ai_default_styles(){
     ['pixel',      'Pixel art',       'Régi videójátékos pixel art: nagy, jól látható képpontok, kevés szín.'],
     ['lowpoly',    'Low poly',        'Low poly portré: az arc éles, egyszínű háromszögekből épül fel.'],
     ['papir',      'Papírkivágás',    'Rétegzett színes papírkivágás: tiszta formák, a rétegek között finom árnyék.'],
-    ['reneszansz', 'Királyi portré',  'Humoros királyi portré: a személy díszes, régi uralkodói öltözetben, festményszerű kidolgozással, komoly arckifejezéssel.'],
+    ['reneszansz', 'Királyi portré',  'Humoros királyi portré: a főszereplő díszes, régi uralkodói öltözetben, koronával, festményszerű kidolgozással, komoly arckifejezéssel.'],
     ['figura3d',   '3D figura',       'Aranyos 3D gyurmafigura: kissé nagyobb fej, puha fények, matt gyurmaszerű felület, saját kitalálású világ.'],
+    ['gengszter',  'Gengszter plakát', 'Nagyvárosi bűnügyi akciójátékok borítójára emlékeztető, saját kitalálású plakát: vastag, sötét kontúr, kemény, lépcsőzetes árnyékok, festett felületek, naplementés narancs, rózsaszín és lila színek, laza, magabiztos testtartás, mögötte egyszerű városi sziluett pálmákkal. Fegyver, valamint létező játék neve, logója, betűtípusa és szereplője nélkül.'],
+  ];
+  // Itt a „stílus” maga a figura, akinek a bőrébe a fotón látható ember vagy állat bújik.
+  $role = [
+    ['szerep-kiraly',     'Király, királynő', 'Uralkodó: nagy aranykorona, hermelingalléros piros palást, méltóságteljes, kissé nagyképű tekintet.'],
+    ['szerep-urhajos',    'Űrhajós',          'Űrhajós: fehér szkafander színes gombokkal, átlátszó sisakkal, hogy az arc jól látszódjon, körülötte néhány csillag.'],
+    ['szerep-kaloz',      'Kalóz',            'Kalózkapitány: nagy háromszögletű kalap, díszes kabát, arany fülbevaló, kalandvágyó tekintet.'],
+    ['szerep-maffia',     'Maffiafőnök',      'Régi filmek maffiafőnöke: csíkos öltöny, puhakalap, piros virág a gomblyukban, félig lehunyt szem, mindent tudó tekintet. Fegyver és cigaretta nélkül.'],
+    ['szerep-szuperhos',  'Szuperhős',        'Saját kitalálású szuperhős: színes jelmez, lobogó köpeny, egyszerű, kitalált jel a mellkason, hősies testtartás. Létező hős jelmeze, színei és jele nélkül, az arc maradjon szabadon.'],
+    ['szerep-bajnok',     'Bajnok',           'Bajnok: nagy aranyérem a nyakában, babérkoszorú a fején, kupa a kezében, győztes mosoly, néhány konfetti.'],
+    ['szerep-sef',        'Séf',              'Séf: magas fehér szakácssapka, fehér kabát, piros kendő, fakanál a kezében, büszke mosoly.'],
+    ['szerep-rocksztar',  'Rocksztár',        'Rocksztár: bőrkabát, fejpánt, elektromos gitár, laza, színpadi testtartás, egy-két villám.'],
   ];
   $out = [];
   foreach ($gift as $row) $out[] = ['id'=>$row[0], 'name'=>$row[1], 'kind'=>'gift', 'prompt'=>$row[2], 'caption'=>$row[3], 'image'=>'', 'active'=>1];
   foreach ($portrait as $row) $out[] = ['id'=>$row[0], 'name'=>$row[1], 'kind'=>'portrait', 'prompt'=>$row[2], 'caption'=>0, 'image'=>'', 'active'=>1];
+  foreach ($role as $row) $out[] = ['id'=>$row[0], 'name'=>$row[1], 'kind'=>'role', 'prompt'=>$row[2], 'caption'=>0, 'image'=>'', 'active'=>1];
   return $out;
+}
+
+/** A stílusok fajtái: melyik eszköz melyikből választ. */
+function nb_ai_style_kinds(){
+  return ['gift'=>'gift', 'portrait'=>'portrait', 'role'=>'role'];
+}
+
+/** Változatonként a később hozzáadott gyári stílusok: a már elmentett listához is odakerülnek, egyszer. */
+const NB_AI_STYLES_REV = 2;
+function nb_ai_styles_added_since($rev){
+  $added = [2=>['gengszter','szerep-kiraly','szerep-urhajos','szerep-kaloz','szerep-maffia','szerep-szuperhos','szerep-bajnok','szerep-sef','szerep-rocksztar']];
+  $ids = [];
+  foreach ($added as $version => $list) if ($version > $rev) $ids = array_merge($ids, $list);
+  return $ids;
 }
 
 /** Kinek készül | hogyan szólítjuk a feliratban ({ki}); ha a második üres, a {ki}-t tartalmazó feliratokat nem ajánljuk. */
@@ -135,6 +163,7 @@ function nb_ai_default_prompts(){
     'design' => "Készíts egyedi, pólóra nyomtatható grafikát a vásárló leírása alapján.\nA vásárló leírása: {leiras}\n{felirat}",
     'portrait' => "Rajzold át a feltöltött fotón látható főszereplőt (embert, embereket vagy állatot) pólóra nyomtatható portrévá.\nStílus: {stilus}\nAz arc maradjon felismerhető: őrizd meg az arcvonásokat, a hajat, a szakállt, a szemüveget és a jellegzetes részleteket. A fotó hátterét hagyd el.\nA vásárló külön kérése: {keres}.\n{felirat}",
     'cartoon' => "Rajzold át a feltöltött fotón látható főszereplőt (embert, embereket vagy állatot) vidám, saját kitalálású rajzfilmfigurává, pólóra nyomtatható grafikának.\nTiszta kontúr, élénk színek, barátságos arckifejezés, teljes alak vagy mellkép, ahogy a fotóhoz illik.\nMaradjon felismerhető: őrizd meg az arcvonásokat, a hajat, a szemüveget, a ruha jellegét. A fotó hátterét hagyd el.\nTéma: {tema}.\nA vásárló külön kérése: {keres}.\n{felirat}",
+    'role' => "Rajzold át a feltöltött fotón látható főszereplőt (embert, embereket vagy állatot) vicces, pólóra nyomtatható figurává, aki ebbe a szerepbe bújt.\nSzerep: {stilus}\nAz arc maradjon felismerhető: őrizd meg az arcvonásokat, a hajat, a szakállt, a szemüveget, állatnál a fajtát, a szőr színét és mintáját. Ha állat van a fotón, állat maradjon, csak a szerep ruháját viselje. A saját ruha helyére a szerep ruhája kerüljön.\nRajzolt stílus: vastag, tiszta kontúr, élénk színek, mellkép vagy félalak. Legyen humoros, de soha ne sértő vagy gúnyos. A fotó hátterét hagyd el.\nA vásárló külön kérése: {keres}.\n{felirat}",
     'caricature' => "Készíts a feltöltött fotón látható főszereplőről vicces, szerethető karikatúrát, pólóra nyomtatható grafikának.\nNagy fej, kisebb test, kedvesen eltúlzott jellegzetes vonások, élénk színek. Legyen humoros, de soha ne sértő vagy gúnyos.\nMaradjon felismerhető. A fotó hátterét hagyd el.\nA jelenet témája: {tema}.\nAkinek készül: {kinek}.\nAlkalom: {alkalom}.\nA vásárló külön kérése: {keres}.\n{felirat}",
     'recolor' => "Ez egy kész pólógrafika. Készítsd el ugyanezt {polo_rovid} pólóra: a rajz, az elrendezés, az arányok és a felirat betűről betűre maradjon ugyanaz, csak azoknak a betűknek, vonalaknak és felületeknek a színét igazítsd, amelyek azon a pólón nem látszanának jól.",
     'kozos' => "{polo}\nEgyetlen, középre rendezett, önálló grafika legyen, teljesen átlátszó háttérrel, a széleken üres margóval. Ne rajzolj pólót, embert pólóban, keretet, alátétlapot, árnyékot a kép alá vagy vízjelet. A formák legyenek tiszták és jól nyomtathatók.\nNe használj létező rajzfilm-, film- vagy játékfigurát, márkát, logót, klubcímert vagy híres embert.",
@@ -142,5 +171,5 @@ function nb_ai_default_prompts(){
 }
 
 function nb_ai_default_blocked_words(){
-  return "disney\nmickey\npixar\nmarvel\nbatman\nsuperman\npókember\nspider-man\nhulk\nstar wars\nharry potter\npokemon\npokémon\npikachu\nminecraft\nfortnite\nroblox\nhello kitty\nlabubu\nspongebob\nspongyabob\nadidas\nnike\npuma\ngucci\nfradi\nferencváros\nújpest fc\nreal madrid\nbarcelona fc\nbmw\nmercedes\naudi\nferrari\nharley\ncoca-cola\nred bull";
+  return "disney\nmickey\npixar\nmarvel\nbatman\nsuperman\npókember\nspider-man\nhulk\nstar wars\nharry potter\npokemon\npokémon\npikachu\nminecraft\nfortnite\nroblox\ngta\ngrand theft auto\nhello kitty\nlabubu\nspongebob\nspongyabob\nadidas\nnike\npuma\ngucci\nfradi\nferencváros\nújpest fc\nreal madrid\nbarcelona fc\nbmw\nmercedes\naudi\nferrari\nharley\ncoca-cola\nred bull";
 }

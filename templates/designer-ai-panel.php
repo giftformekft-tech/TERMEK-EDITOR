@@ -1,8 +1,8 @@
 <?php
 if ( ! defined('ABSPATH') ) exit;
 /** A tervező „AI kép” panelje. Csak azok az eszközök jelennek meg, amelyeket a látogató használhat. */
-$nb_ai_photo_tools = array_values(array_intersect(['portrait','cartoon','caricature','background'], $nb_ai_tools));
-$nb_ai_icons = ['portrait'=>'user', 'cartoon'=>'star-face', 'caricature'=>'smile', 'background'=>'cutout'];
+$nb_ai_photo_tools = array_values(array_intersect(['portrait','role','cartoon','caricature','background'], $nb_ai_tools));
+$nb_ai_icons = ['portrait'=>'user', 'role'=>'crown', 'cartoon'=>'star-face', 'caricature'=>'smile', 'background'=>'cutout'];
 $nb_ai_settings = nb_ai_settings();
 $nb_ai_labels = nb_ai_tools();
 ?>
@@ -65,8 +65,8 @@ $nb_ai_labels = nb_ai_tools();
             </label>
             <button type="button" class="nb-btn nb-btn--secondary nb-btn--block" id="nb-ai-use-selected" hidden>A terven lévő képet használom</button>
             <div class="nb-field-group" id="nb-ai-style-group" hidden>
-              <h3 class="nb-group-title">Stílus</h3>
-              <div class="nb-ai-styles" id="nb-ai-styles" role="group" aria-label="Portréstílusok"></div>
+              <h3 class="nb-group-title" id="nb-ai-style-title">Stílus</h3>
+              <div class="nb-ai-styles" id="nb-ai-styles" role="group" aria-labelledby="nb-ai-style-title"></div>
             </div>
             <div id="nb-ai-gift-fields" class="nb-ai-pair" hidden>
               <label class="nb-field" for="nb-ai-recipient"><span class="nb-field-label">Kinek?</span>

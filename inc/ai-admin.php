@@ -69,12 +69,12 @@ function nb_ai_admin_collect_styles($rows){
   foreach ((array)$rows as $row) {
     $name = nb_ai_clean($row['name'] ?? '', 40);
     $prompt = nb_ai_clean($row['prompt'] ?? '', 1500, true);
-    if ($name === '' || $prompt === '') continue;
+    if ($name === '' || $prompt === '' || !empty($row['delete'])) continue;
     $id = sanitize_key($row['id'] ?? '') ?: substr(sanitize_key(sanitize_title($name)), 0, 32);
     $base = $id !== '' ? $id : 'stilus';
     for ($id = $base, $n = 2; isset($used[$id]); $n++) $id = $base.'-'.$n;
     $used[$id] = true;
-    $kind = ($row['kind'] ?? '') === 'portrait' ? 'portrait' : 'gift';
+    $kind = nb_ai_admin_choice($row['kind'] ?? '', nb_ai_style_kinds(), 'gift');
     $out[] = ['id'=>$id, 'name'=>$name, 'kind'=>$kind, 'prompt'=>$prompt, 'caption'=>$kind === 'gift' && !empty($row['caption']) ? 1 : 0, 'image'=>esc_url_raw(trim((string)($row['image'] ?? ''))), 'active'=>empty($row['active']) ? 0 : 1];
   }
   return $out;
@@ -121,7 +121,10 @@ add_action('admin_post_nb_ai_save', function(){
   $stored = is_array($stored) ? $stored : [];
   $reset = !empty($_POST['nb_ai_reset']);
   if ($tab === 'beallitasok') $stored = array_merge($stored, nb_ai_admin_collect_settings($input, $stored));
-  elseif ($tab === 'stilusok') $stored['styles'] = $reset ? nb_ai_default_styles() : nb_ai_admin_collect_styles($input['styles'] ?? []);
+  elseif ($tab === 'stilusok') {
+    $stored['styles'] = $reset ? nb_ai_default_styles() : nb_ai_admin_collect_styles($input['styles'] ?? []);
+    $stored['styles_rev'] = NB_AI_STYLES_REV;
+  }
   elseif ($tab === 'temak') {
     $stored['topics'] = $reset ? nb_ai_default_topics() : nb_ai_admin_collect_topics($input['topics'] ?? []);
     $stored['recipients'] = $reset ? nb_ai_default_recipients() : nb_ai_clean($input['recipients'] ?? '', 4000, true);
@@ -330,11 +333,11 @@ function nb_ai_admin_style_row($index, $style){
   $image = $style['id'] !== '' ? nb_ai_style_image($style) : '';
   ?>
   <details class="nb-ai-item"<?php echo $style['id'] === '' ? ' data-nb-ai-new' : ''; ?>>
-    <summary><?php if ($image !== ''): ?><img src="<?php echo esc_url($image); ?>" alt="" width="44" height="44" loading="lazy"><?php endif; ?><strong><?php echo esc_html($style['name'] !== '' ? $style['name'] : '＋ Új stílus'); ?></strong><?php if ($style['id'] !== '' && empty($style['active'])): ?><span class="nb-tag is-warning">Kikapcsolva</span><?php endif; ?></summary>
+    <summary><?php if ($image !== ''): ?><img src="<?php echo esc_url($image); ?>" alt="" width="44" height="44" loading="lazy"><?php endif; ?><strong><?php echo esc_html($style['name'] !== '' ? $style['name'] : ($style['kind'] === 'role' ? '＋ Új figura' : '＋ Új stílus')); ?></strong><?php if ($style['id'] !== '' && empty($style['active'])): ?><span class="nb-tag is-warning">Kikapcsolva</span><?php endif; ?></summary>
     <div class="nb-ai-item__body">
       <input type="hidden" name="<?php echo esc_attr($name); ?>[id]" value="<?php echo esc_attr($style['id']); ?>">
       <input type="hidden" name="<?php echo esc_attr($name); ?>[kind]" value="<?php echo esc_attr($style['kind']); ?>">
-      <label class="nb-field"><span>Név</span><input type="text" maxlength="40" name="<?php echo esc_attr($name); ?>[name]" value="<?php echo esc_attr($style['name']); ?>"><small class="description">Töröld ki, ha a stílust törölni szeretnéd.</small></label>
+      <label class="nb-field"><span>Név</span><input type="text" maxlength="40" name="<?php echo esc_attr($name); ?>[name]" value="<?php echo esc_attr($style['name']); ?>"></label>
       <label class="nb-field"><span>Leírás a képkészítőnek</span><textarea rows="4" name="<?php echo esc_attr($name); ?>[prompt]"><?php echo esc_textarea($style['prompt']); ?></textarea></label>
       <div class="nb-ai-image" data-nb-ai-image>
         <input type="hidden" name="<?php echo esc_attr($name); ?>[image]" value="<?php echo esc_attr($style['image']); ?>">
@@ -343,6 +346,7 @@ function nb_ai_admin_style_row($index, $style){
       </div>
       <label class="nb-inline-toggle"><input type="checkbox" name="<?php echo esc_attr($name); ?>[active]" value="1" <?php checked(!empty($style['active'])); ?>> Választható</label>
       <?php if ($style['kind'] === 'gift'): ?><label class="nb-inline-toggle"><input type="checkbox" name="<?php echo esc_attr($name); ?>[caption]" value="1" <?php checked(!empty($style['caption'])); ?>> Csak felirattal készülhet</label><?php endif; ?>
+      <?php if ($style['id'] !== ''): ?><label class="nb-inline-toggle nb-ai-delete"><input type="checkbox" name="<?php echo esc_attr($name); ?>[delete]" value="1"> Törlés (mentéskor lép életbe)</label><?php endif; ?>
     </div>
   </details>
   <?php
@@ -350,7 +354,7 @@ function nb_ai_admin_style_row($index, $style){
 
 function nb_ai_admin_styles_tab($settings){
   $index = 0;
-  foreach (['gift'=>['Az ajándéktervező stílusai', 'Az űrlapon az első hat látszik azonnal, a többi a „Több stílus” gombra.'], 'portrait'=>['Portréstílusok', 'A fényképből készülő portré stílusai a tervezőben és az ajándéktervezőben.']] as $kind => [$title, $note]) {
+  foreach (['gift'=>['Az ajándéktervező stílusai', 'Az űrlapon az első hat látszik azonnal, a többi a „Több stílus” gombra.'], 'portrait'=>['Portréstílusok', 'A fényképből készülő portré stílusai a tervezőben és az ajándéktervezőben.'], 'role'=>['Vicces szerepek', 'Figurák, akiknek a bőrébe a fotón látható ember vagy állat bújik. A leírásba a ruhát, a kellékeket és a hangulatot írd.']] as $kind => [$title, $note]) {
     echo '<section class="nb-panel"><div class="nb-panel-heading"><div><h2>'.esc_html($title).'</h2><p>'.esc_html($note).' A mintaképek rajzolt példák, saját kész képre cserélheted őket.</p></div></div><div class="nb-ai-list">';
     foreach ($settings['styles'] as $style) if ($style['kind'] === $kind) nb_ai_admin_style_row($index++, $style);
     for ($i = 0; $i < 2; $i++) nb_ai_admin_style_row($index++, ['id'=>'', 'name'=>'', 'kind'=>$kind, 'prompt'=>'', 'caption'=>0, 'image'=>'', 'active'=>1]);
@@ -399,7 +403,7 @@ function nb_ai_admin_topics_tab($settings){
 }
 
 function nb_ai_admin_prompts_tab($settings){
-  $labels = ['gift'=>'AI ajándéktervező', 'design'=>'Képtervezés leírásból', 'portrait'=>'AI-portré fotóból', 'cartoon'=>'Rajzfilmfigura', 'caricature'=>'Karikatúra', 'recolor'=>'Átszínezés másik pólóhoz', 'kozos'=>'Közös rész, minden kép végére odakerül'];
+  $labels = ['gift'=>'AI ajándéktervező', 'design'=>'Képtervezés leírásból', 'portrait'=>'AI-portré fotóból', 'role'=>'Vicces szerepek (a {stilus} helyére a figura leírása kerül)', 'cartoon'=>'Rajzfilmfigura', 'caricature'=>'Karikatúra', 'recolor'=>'Átszínezés másik pólóhoz', 'kozos'=>'Közös rész, minden kép végére odakerül'];
   ?>
   <section class="nb-panel"><div class="nb-panel-heading"><div><h2>Promptsablonok</h2><p>Ezt kapja meg a képkészítő. Használható jelek: <code>{stilus}</code> <code>{tema}</code> <code>{kinek}</code> <code>{alkalom}</code> <code>{keres}</code> <code>{leiras}</code> <code>{felirat}</code> <code>{polo}</code> <code>{polo_rovid}</code>. Az a sor, amelyikben minden jel üres marad, kimarad.</p></div></div>
     <?php foreach (nb_ai_default_prompts() as $key => $unused): ?>

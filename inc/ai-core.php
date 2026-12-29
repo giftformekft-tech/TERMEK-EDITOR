@@ -73,6 +73,11 @@ function nb_ai_settings(){
   $defaults = nb_ai_defaults();
   $stored = get_option(NB_AI_OPTION, []);
   $settings = array_merge($defaults, is_array($stored) ? $stored : []);
+  // Frissítéskor az új gyári stílusok a saját lista végére kerülnek; a Stílusok fül mentése után már nem.
+  if (is_array($stored) && isset($stored['styles'])) {
+    $new = array_diff(nb_ai_styles_added_since(intval($stored['styles_rev'] ?? 1)), array_column((array)$stored['styles'], 'id'));
+    foreach ($new ? $defaults['styles'] : [] as $style) if (in_array($style['id'], $new, true)) $settings['styles'][] = $style;
+  }
   $settings['access'] = array_merge($defaults['access'], is_array($settings['access']) ? $settings['access'] : []);
   $settings['prompts'] = array_merge($defaults['prompts'], is_array($settings['prompts']) ? $settings['prompts'] : []);
   return $settings;

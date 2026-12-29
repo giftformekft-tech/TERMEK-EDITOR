@@ -52,10 +52,10 @@ for t in gift designer handover mobile limits admin; do node tests/ai/$t.cjs; do
 They share one site, so run them one after the other. `PLAYWRIGHT_MODULE`, `CHROME_PATH`, `FABRIC_JS_PATH` and `PHP_BINARY` work as above.
 
 - `gift.cjs`: the gift planner from form to shirt and back, the free-text path, the photo path, caption re-check, errors.
-- `designer.cjs`: the AI panel of the main designer: design from text, recolouring, portrait, caricature, cartoon, background removal of a plain background, undo, draft.
+- `designer.cjs`: the AI panel of the main designer: design from text, recolouring, portrait, caricature, cartoon, funny roles, background removal of a plain background, undo, draft.
 - `handover.cjs`: a gift design arriving over an unfinished one, a reload while an image is being made, a refused request.
 - `mobile.cjs`: 375 px, used-up quota.
 - `limits.cjs`: access levels, nonce, validation, quotas under parallel requests, monthly budget, private files, WP-Cron fallback, clean-up, stuck jobs, parallel limit.
-- `admin.cjs`: the five tabs, the write-only key, prompts and reset.
+- `admin.cjs`: the five tabs, the write-only key, adding, renaming and deleting styles, new factory styles joining a saved list, prompts and reset.
 
 Not covered: real OpenAI answers (image quality, caption accuracy, refusals), the cart with a real WooCommerce, and the neural cut-out of real photos (checked by hand).

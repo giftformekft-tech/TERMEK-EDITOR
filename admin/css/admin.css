@@ -187,3 +187,4 @@
 .nb-ai-admin .nb-ai-item summary img { border-radius: 6px; object-fit: cover; }
 .nb-ai-admin .nb-ai-item__body { display: grid; gap: 12px; padding: 4px 14px 16px; }
 .nb-ai-admin .nb-ai-item__body .nb-inline-toggle { margin: 0; }
+.nb-ai-admin .nb-ai-item__body .nb-ai-delete { color: #b32d2e; }

@@ -14,10 +14,13 @@
   function init(studio, ai) {
     const cfg = ai.cfg;
     const el = id => document.getElementById('nb-ai-' + id);
-    const TOOL_NAMES = { design: 'AI-kép', portrait: 'Portré', cartoon: 'Rajzfilmfigura', caricature: 'Karikatúra', background: 'Háttér törlése' };
+    const TOOL_NAMES = { design: 'AI-kép', portrait: 'Portré', role: 'Vicces szerepek', cartoon: 'Rajzfilmfigura', caricature: 'Karikatúra', background: 'Háttér törlése' };
     const PENDING_KEY = 'nb_ai_pending';
     const busyBox = el('busy');
-    const state = { busy: false, tool: '', photo: '', target: null, style: (cfg.styles.portrait[0] || {}).id || '', recent: [] };
+    const state = { busy: false, tool: '', photo: '', target: null, style: {}, recent: [] };
+    // Ezeknél az eszközöknél a vevő egy képes listából választ: stílust vagy figurát.
+    const PICK = { portrait: ['Stílus', 'Válassz stílust.'], role: ['Figura', 'Válassz figurát.'] };
+    Object.keys(PICK).forEach(kind => { state.style[kind] = (cfg.styles[kind][0] || {}).id || ''; });
 
     // --- Vissza az ajándéktervezőbe -------------------------------------------
     const backLink = el('gift-back');
@@ -241,23 +244,24 @@
       toTop();
       el('photo-title').textContent = TOOL_NAMES[tool];
       const local = tool === 'background';
-      el('style-group').hidden = tool !== 'portrait';
+      el('style-group').hidden = !PICK[tool];
       el('gift-fields').hidden = tool !== 'caricature';
       el('extra-fields').hidden = local;
       el('photo-make').firstElementChild.textContent = local ? 'Háttér törlése' : 'Elkészítem';
-      if (tool === 'portrait') renderStyles();
+      if (PICK[tool]) renderStyles(tool);
       syncSelected();
       showLeft();
     }
 
-    function renderStyles() {
+    function renderStyles(kind) {
       const box = el('styles');
-      if (box.childElementCount) return;
-      cfg.styles.portrait.forEach(style => {
+      el('style-title').textContent = PICK[kind][0];
+      box.textContent = '';
+      cfg.styles[kind].forEach(style => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'nb-ai-style';
-        btn.setAttribute('aria-pressed', style.id === state.style ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', style.id === state.style[kind] ? 'true' : 'false');
         if (style.image) {
           const img = document.createElement('img');
           img.src = style.image;
@@ -269,7 +273,7 @@
         name.textContent = style.name;
         btn.appendChild(name);
         btn.addEventListener('click', () => {
-          state.style = style.id;
+          state.style[kind] = style.id;
           Array.from(box.children).forEach(other => other.setAttribute('aria-pressed', other === btn ? 'true' : 'false'));
         });
         box.appendChild(btn);
@@ -356,7 +360,7 @@
           if (await cutBackground(state.original, state.target)) setPhoto('', null);
           return;
         }
-        if (tool === 'portrait' && !state.style) { showError('Válassz stílust.'); return; }
+        if (PICK[tool] && !state.style[tool]) { showError(PICK[tool][1]); return; }
         if (!el('consent').checked) { showError('A fotóhoz pipáld be a hozzájárulást.'); return; }
         const caricature = tool === 'caricature';
         await generate({
@@ -364,7 +368,7 @@
           tone: tone(),
           photo: state.photo,
           consent: true,
-          style: state.style,
+          style: state.style[tool] || '',
           wish: el('wish').value.trim(),
           caption: el('caption').value.trim(),
           recipient: caricature ? el('recipient').value : '',

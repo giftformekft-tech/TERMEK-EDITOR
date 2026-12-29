@@ -48,6 +48,9 @@ futtat(async () => {
   assert.equal(fajlok().filter(f => f.endsWith('.jpg')).length, 0); ok('a vevő fotója már törölve');
   assert.ok(!(await p.evaluate(() => localStorage.getItem('nb_ai_gift_v1'))).includes('data:image')); ok('a fotó nem kerül a böngésző tárolójába');
   assert.equal(await p.locator('.ng-older button').count(), 4); mod({ varj: .2 }); await p.click('[data-ng-act="again"]'); await p.waitForSelector('.ng-wait'); await p.waitForSelector('.ng-tees .ng-card', { timeout: 30000 }); await p.waitForTimeout(800); assert.equal(fajlok().length, 12); ok('legfeljebb 3 kérés képei maradnak a szerveren');
+  // Vicces szerepek
+  await p.click('[data-ng-act="edit"]'); await p.click('[data-ng-act="kind"][data-id="role"]'); assert.equal(await p.locator('.ng-style').count(), 8); assert.equal(await p.locator('#ng-recipient').count(), 0); await p.click('[data-ng-act="photoRole"][data-id="szerep-urhajos"]'); await p.click('[data-ng-act="make"]'); await p.waitForSelector('.ng-wait'); await p.waitForSelector('.ng-tees .ng-card', { timeout: 30000 });
+  n = naplo().filter(r => r.path === 'images/edits'); assert.match(n[n.length - 1].prompt, /Szerep: Űrhajós/); assert.ok(!/Téma/.test(n[n.length - 1].prompt)); ok('vicces szerep a fotóból: csak a figurát kell kiválasztani');
   // hiba
   await p.evaluate(() => {}); await p.click('[data-ng-act="edit"]'); await p.click('.ng-tabs [data-id="help"]'); await p.selectOption('#ng-topic', '__egyeb'); await p.fill('#ng-topicText', 'HIBA'); await p.fill('#ng-caption', 'x'); await p.click('[data-ng-act="make"]'); await p.waitForSelector('[data-ng-note]', { timeout: 30000 }); assert.match(await p.locator('[data-ng-note]').textContent(), /nem sikerült/); assert.equal(await p.inputValue('#ng-topicText'), 'HIBA'); ok('hibánál érthető üzenet, a válaszok megmaradnak');
   assert.match(sql("select note from {jobs} where status='failed' order by id desc limit 1"), /OpenAI HTTP 500/); ok('a hiba oka az admin naplójában');

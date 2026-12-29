@@ -12,7 +12,7 @@ exports.FILES = path.join(DIR, 'wp-content/uploads/nb-ai/');
 exports.FOTO = STATE + 'foto.jpg';
 
 const setup = exports.setup = (...args) => execFileSync(process.env.PHP_BINARY || 'php', ['-d', 'display_errors=0', path.join(__dirname, 'setup.php'), ...args], { maxBuffer: 1e8, env: { ...process.env, NB_WP_URL: U } }).toString();
-exports.mind = level => ({ design: level, portrait: level, cartoon: level, caricature: level, background: level, gift: level });
+exports.mind = level => ({ design: level, portrait: level, role: level, cartoon: level, caricature: level, background: level, gift: level });
 /** Beállítások átírása, napló és ideiglenes képek ürítése; a második érték az utánzatot vezérli (varj: mp, hibas_felirat: db). */
 exports.beallit = (settings, mode) => setup('reset', JSON.stringify(settings), JSON.stringify(mode || {}));
 exports.mod = mode => fs.writeFileSync(STATE + 'mod.json', JSON.stringify(mode));
