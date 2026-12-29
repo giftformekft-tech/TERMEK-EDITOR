@@ -160,3 +160,30 @@
 .nb-canvas-wrap{align-items:flex-start}
 .nb-delete-area{justify-self:start}
 .nb-team-presets-table input[type=text]{min-width:110px}.nb-team-presets-table input[type=number]{width:66px}.nb-team-presets-table select{min-width:0;width:auto}
+
+/* AI képek */
+.nb-ai-admin .nb-ai-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.nb-ai-admin .nb-ai-stats .nb-panel { margin: 0; }
+.nb-ai-admin .nb-ai-stats h2 { margin: 0; font-size: 14px; }
+.nb-ai-admin .nb-ai-big { margin: 8px 0; font-size: 28px; font-weight: 700; line-height: 1.2; }
+.nb-ai-admin .nb-ai-big small { font-size: 14px; font-weight: 400; }
+.nb-ai-admin progress { width: 100%; height: 10px; }
+.nb-ai-admin .nb-ai-access { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px 24px; margin: 0; }
+.nb-ai-admin .nb-ai-access li { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; }
+.nb-ai-admin .nb-ai-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; align-items: start; }
+.nb-ai-admin .nb-field input,
+.nb-ai-admin .nb-field select,
+.nb-ai-admin .nb-field textarea { width: 100%; max-width: none; }
+.nb-ai-admin .nb-field small { display: block; margin-top: 4px; }
+.nb-ai-admin .nb-ai-prompt { display: block; margin-bottom: 16px; }
+.nb-ai-admin .nb-ai-test { padding: 10px 14px; border-radius: 8px; background: #f0f0f1; }
+.nb-ai-admin .nb-inline-toggle { display: inline-flex; align-items: center; gap: 8px; margin: 12px 16px 0 0; }
+.nb-ai-admin .nb-ai-details { margin-top: 16px; }
+.nb-ai-admin summary { cursor: pointer; }
+.nb-ai-admin .nb-ai-details summary { margin-bottom: 12px; font-weight: 600; }
+.nb-ai-admin .nb-ai-list { display: grid; gap: 8px; }
+.nb-ai-admin .nb-ai-item { border: 1px solid #dcdcde; border-radius: 10px; background: #fff; }
+.nb-ai-admin .nb-ai-item summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px; box-sizing: border-box; }
+.nb-ai-admin .nb-ai-item summary img { border-radius: 6px; object-fit: cover; }
+.nb-ai-admin .nb-ai-item__body { display: grid; gap: 12px; padding: 4px 14px 16px; }
+.nb-ai-admin .nb-ai-item__body .nb-inline-toggle { margin: 0; }

@@ -21,7 +21,7 @@ const fixture = {
   }
 };
 const shirt = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640"><rect width="480" height="640" fill="#fff"/><path d="M120 80h240v500H120z" fill="#eee"/></svg>';
-const html = '<!doctype html><html lang="hu"><meta charset="utf-8"><link rel="stylesheet" href="/assets/css/designer.css">' + fs.readFileSync(path.join(root, 'templates/designer-page.php'), 'utf8') + '<script>window.NB_DESIGNER=' + JSON.stringify(fixture) + '</script><script src="/fabric.js"></script><script>fabric.Canvas=new Proxy(fabric.Canvas,{construct(T,args){window.qaCanvas=new T(...args);return window.qaCanvas;}})</script><script src="/assets/js/designer-app.js"></script></html>';
+const html = '<!doctype html><html lang="hu"><meta charset="utf-8"><link rel="stylesheet" href="/assets/css/designer.css">' + require('./designer-template.cjs')() + '<script>window.NB_DESIGNER=' + JSON.stringify(fixture) + '</script><script src="/fabric.js"></script><script>fabric.Canvas=new Proxy(fabric.Canvas,{construct(T,args){window.qaCanvas=new T(...args);return window.qaCanvas;}})</script><script src="/assets/js/designer-app.js"></script></html>';
 
 const text = async (page, id) => (await page.locator(id).textContent()).replace(/\s/g, '');
 const images = page => page.evaluate(() => window.qaCanvas.getObjects().filter(o => o.type === 'image' && !o.__nb_bg).map(o => o.getSrc().length));

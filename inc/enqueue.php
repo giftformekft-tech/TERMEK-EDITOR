@@ -185,6 +185,7 @@ function nb_designer_enqueue_assets(){
     'appearance_css' => $appearance_css,
     'version' => defined('NB_DESIGNER_VERSION') ? NB_DESIGNER_VERSION : '',
   ]);
+  if (function_exists('nb_ai_enqueue_designer')) nb_ai_enqueue_designer();
 }
 
 add_action('wp_enqueue_scripts', function(){

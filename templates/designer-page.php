@@ -1,3 +1,8 @@
+<?php
+if ( ! defined('ABSPATH') ) exit;
+$nb_ai_tools = function_exists('nb_ai_designer_tools') ? nb_ai_designer_tools() : [];
+$nb_ai_panel = (bool)array_diff($nb_ai_tools, ['gift']);
+?>
 <div id="nb-designer" class="nb-app">
   <svg class="nb-sprite" xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false">
     <symbol id="nb-i-shirt" viewBox="0 0 24 24"><path d="m8 3-5 3 2 5 3-1v11h8V10l3 1 2-5-5-3c-1 3-7 3-8 0Z"/></symbol>
@@ -52,6 +57,11 @@
     <symbol id="nb-i-shape-line" viewBox="0 0 24 24"><path d="M4 20 20 4"/></symbol>
     <symbol id="nb-i-shape-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/></symbol>
     <symbol id="nb-i-shape-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20Z"/></symbol>
+    <symbol id="nb-i-sparkle" viewBox="0 0 24 24"><path d="M10 5c.8 5 3 7.2 8 8-5 .8-7.2 3-8 8-.8-5-3-7.2-8-8 5-.8 7.2-3 8-8Z"/><path d="M19 2v5M16.5 4.5h5"/></symbol>
+    <symbol id="nb-i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c1-4 4-6 7.5-6s6.5 2 7.5 6"/></symbol>
+    <symbol id="nb-i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14c1 1.7 2.4 2.5 4 2.5s3-.8 4-2.5M9 9.5v.01M15 9.5v.01"/></symbol>
+    <symbol id="nb-i-star-face" viewBox="0 0 24 24"><path d="M12 21c-4.5 0-8-3-8-7 0-3 .5-7 0-10l5 2.5a9 9 0 0 1 6 0L20 4c-.5 3 0 7 0 10 0 4-3.5 7-8 7Z"/><path d="M9 12.5v.01M15 12.5v.01M9 16c2 1.5 4 1.5 6 0"/></symbol>
+    <symbol id="nb-i-cutout" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.5 16M20 20 8.5 8"/></symbol>
     <symbol id="nb-i-swap" viewBox="0 0 24 24"><path d="M4 7h16l-4-4M20 17H4l4 4"/></symbol>
     <symbol id="nb-i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   </svg>
@@ -87,6 +97,12 @@
         <svg class="nb-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#nb-i-upload"/></svg>
         <span class="nb-tool-label">Feltöltés</span>
       </button>
+      <?php if ($nb_ai_panel): ?>
+      <button type="button" class="nb-tool-btn" data-nb-tool="ai" aria-controls="nb-dock">
+        <svg class="nb-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#nb-i-sparkle"/></svg>
+        <span class="nb-tool-label">AI kép</span>
+      </button>
+      <?php endif; ?>
       <button type="button" class="nb-tool-btn" data-nb-tool="text" aria-controls="nb-dock">
         <svg class="nb-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#nb-i-text"/></svg>
         <span class="nb-tool-label">Szöveg</span>
@@ -172,6 +188,8 @@
           </ul>
         </div>
       </section>
+
+      <?php if ($nb_ai_panel) include NB_DESIGNER_PATH.'templates/designer-ai-panel.php'; ?>
 
       <section class="nb-panel" data-nb-panel="text" aria-labelledby="nb-panel-title-text" hidden>
         <header class="nb-panel-header">
@@ -275,10 +293,18 @@
           </div>
         </div>
 
+        <?php if (in_array('gift', $nb_ai_tools, true)): ?>
+        <a class="nb-gift-back" id="nb-ai-gift-back" href="<?php echo esc_url(nb_ai_gift_url()); ?>#mintak" hidden>
+          <svg class="nb-icon nb-icon--sm" width="16" height="16" aria-hidden="true" focusable="false"><use href="#nb-i-undo"/></svg>
+          <span>Mégis másik mintát kérek</span>
+        </a>
+        <?php endif; ?>
+
         <div class="nb-canvas-empty-hint" id="nb-canvas-empty-hint" hidden>
           <p><strong>Kezdd el a tervezést</strong><span class="nb-desktop-only">Húzz ide egy képet, vagy válassz:</span></p>
           <div class="nb-empty-actions">
             <button type="button" class="nb-chip" data-nb-tool-open="upload"><svg class="nb-icon nb-icon--sm" width="16" height="16" aria-hidden="true" focusable="false"><use href="#nb-i-image"/></svg>Kép</button>
+            <?php if (in_array('design', $nb_ai_tools, true)): ?><button type="button" class="nb-chip" data-nb-tool-open="ai"><svg class="nb-icon nb-icon--sm" width="16" height="16" aria-hidden="true" focusable="false"><use href="#nb-i-sparkle"/></svg>AI kép</button><?php endif; ?>
             <button type="button" class="nb-chip" data-nb-tool-open="text"><svg class="nb-icon nb-icon--sm" width="16" height="16" aria-hidden="true" focusable="false"><use href="#nb-i-text"/></svg>Szöveg</button>
             <button type="button" class="nb-chip" data-nb-tool-open="templates"><svg class="nb-icon nb-icon--sm" width="16" height="16" aria-hidden="true" focusable="false"><use href="#nb-i-templates"/></svg>Sablon</button>
           </div>
@@ -440,6 +466,9 @@
                 <button type="button" class="nb-btn nb-btn--secondary" id="nb-replace-image" disabled><svg class="nb-icon nb-icon--sm" width="16" height="16" aria-hidden="true" focusable="false"><use href="#nb-i-replace"/></svg><span>Csere</span></button>
                 <button type="button" class="nb-btn nb-btn--secondary" id="nb-crop-image" disabled><svg class="nb-icon nb-icon--sm" width="16" height="16" aria-hidden="true" focusable="false"><use href="#nb-i-crop"/></svg><span>Vágás</span></button>
               </div>
+              <?php if (in_array('background', $nb_ai_tools, true)): ?>
+              <button type="button" class="nb-btn nb-btn--secondary nb-btn--block" id="nb-ai-cutout-selected"><svg class="nb-icon nb-icon--sm" width="16" height="16" aria-hidden="true" focusable="false"><use href="#nb-i-cutout"/></svg><span>Háttér törlése</span></button>
+              <?php endif; ?>
               <input type="file" id="nb-replace-image-input" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden>
               <div class="nb-crop-toolbar" id="nb-crop-toolbar" hidden>
                 <p>Húzd és méretezd a kijelölt területet, majd alkalmazd.</p>
@@ -576,6 +605,12 @@
       <svg class="nb-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#nb-i-upload"/></svg>
       <span class="nb-tool-label">Kép</span>
     </button>
+    <?php if ($nb_ai_panel): ?>
+    <button type="button" class="nb-tool-btn" data-nb-tool="ai" aria-controls="nb-dock">
+      <svg class="nb-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#nb-i-sparkle"/></svg>
+      <span class="nb-tool-label">AI kép</span>
+    </button>
+    <?php endif; ?>
     <button type="button" class="nb-tool-btn" data-nb-tool="text" aria-controls="nb-dock">
       <svg class="nb-icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="#nb-i-text"/></svg>
       <span class="nb-tool-label">Szöveg</span>

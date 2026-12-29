@@ -18,7 +18,7 @@ The test runs the actual frontend template, stylesheet and editor code in a brow
 
 This does not replace a WordPress/WooCommerce integration test of admin persistence, live product data, pricing, or successful checkout.
 
-Mobile coverage also checks the five-tab bar without horizontal scrolling, that an open bottom sheet never covers the tab bar, the top cart button opening the order summary with final cart submission and bulk ordering, cold-start prices (including numeric-only data without the desktop price container), centred icons under theme button padding, restoring an unfinished design from the browser after a reload, the edit button on the selected object's corner (opens the formatting sheet with the text field, without moving the object), and that with a theme header above the designer the stage still ends at the tab bar so the selection toolbar is visible without scrolling, and that a theme wrapper with a transform (e.g. for a sliding menu) does not push the tab bar and sheets off the screen.
+Mobile coverage also checks the five-tab bar (AI tools switched off) without horizontal scrolling, that an open bottom sheet never covers the tab bar, the top cart button opening the order summary with final cart submission and bulk ordering, cold-start prices (including numeric-only data without the desktop price container), centred icons under theme button padding, restoring an unfinished design from the browser after a reload, the edit button on the selected object's corner (opens the formatting sheet with the text field, without moving the object), and that with a theme header above the designer the stage still ends at the tab bar so the selection toolbar is visible without scrolling, and that a theme wrapper with a transform (e.g. for a sliding menu) does not push the tab bar and sheets off the screen.
 
 The appearance test uses the real admin preview markup and script with form fixtures. It verifies changing primary/secondary colors, square corners, and restoring defaults without submitting a form.
 
@@ -35,3 +35,27 @@ The team test starts with an expired nonce, so a passing order also proves the r
 ```bash
 MINIFY_SRC=path/to/minify/src PATH_CONVERTER_SRC=path/to/path-converter/src php tests/minify-check.php
 ```
+
+## AI images
+
+`tests/ai/*.cjs` drive the real plugin in a real WordPress, with OpenAI replaced by `openai-mock.php`. **Use a disposable WordPress only**: `setup.php` overwrites the plugin settings and empties the AI log. It refuses to run where the mock is not active.
+
+1. Install WordPress (WooCommerce is not needed), activate the plugin, set pretty permalinks.
+2. Copy `tests/ai/openai-mock.php` to `wp-content/mu-plugins/`. It answers every outgoing request itself, so nothing reaches the network.
+3. Serve the site with several workers, e.g. `PHP_CLI_SERVER_WORKERS=8 php -S 127.0.0.1:8099 router.php` (the job runs in one request while the browser polls in another).
+
+```bash
+export NB_WP_DIR=/path/to/wordpress NB_WP_URL=http://127.0.0.1:8099
+for t in gift designer handover mobile limits admin; do node tests/ai/$t.cjs; done
+```
+
+They share one site, so run them one after the other. `PLAYWRIGHT_MODULE`, `CHROME_PATH`, `FABRIC_JS_PATH` and `PHP_BINARY` work as above.
+
+- `gift.cjs`: the gift planner from form to shirt and back, the free-text path, the photo path, caption re-check, errors.
+- `designer.cjs`: the AI panel of the main designer: design from text, recolouring, portrait, caricature, cartoon, background removal of a plain background, undo, draft.
+- `handover.cjs`: a gift design arriving over an unfinished one, a reload while an image is being made, a refused request.
+- `mobile.cjs`: 375 px, used-up quota.
+- `limits.cjs`: access levels, nonce, validation, quotas under parallel requests, monthly budget, private files, WP-Cron fallback, clean-up, stuck jobs, parallel limit.
+- `admin.cjs`: the five tabs, the write-only key, prompts and reset.
+
+Not covered: real OpenAI answers (image quality, caption accuracy, refusals), the cart with a real WooCommerce, and the neural cut-out of real photos (checked by hand).

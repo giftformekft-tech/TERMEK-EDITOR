@@ -4,9 +4,9 @@
 
 A `/tervezd-meg/` oldal tervezője egyetlen, mobilra és asztali gépre egyaránt tervezett felületet kapott:
 
-- **Asztali gépen** balra az eszközök (Termék, Feltöltés, Szöveg, Elemek, Sablonok) és a nyitott eszközpanel, középen a vászon, jobbra a kijelölt elem beállításai (Formázás / Rétegek) és a rendelési összesítő látható. A „Tervezd meg” cím és a Segítség a vászon alatt marad.
+- **Asztali gépen** balra az eszközök (Termék, Feltöltés, AI kép, Szöveg, Elemek, Sablonok) és a nyitott eszközpanel, középen a vászon, jobbra a kijelölt elem beállításai (Formázás / Rétegek) és a rendelési összesítő látható. A „Tervezd meg” cím és a Segítség a vászon alatt marad.
 - **Tableten** az eszközpanel lebegve nyílik a vászon fölött, és hozzáadás után magától bezárul.
-- **Mobilon** felül a termék (szín, méret) és a Kosárba gomb az árral, középen a vászon, alul öt fül. A panelek alsó lapként nyílnak, a fülsor közben is elérhető marad, a vászon pedig a lap fölötti részre igazodik.
+- **Mobilon** felül a termék (szín, méret) és a Kosárba gomb az árral, középen a vászon, alul öt fül (bekapcsolt AI-eszközökkel hat). A panelek alsó lapként nyílnak, a fülsor közben is elérhető marad, a vászon pedig a lap fölötti részre igazodik.
 - A kijelölt elemhez a vászon alján gyorsmenü jelenik meg (Formázás, Másolat, Előre, Hátra, Középre, Törlés).
 - A kijelölt elem jobb felső sarkán ceruza gomb is van: megnyitja a Formázás panelt, szövegnél rögtön a felirat mezőjébe ugrik.
 - Mobilon a tervező a téma fejléce alatti helyet tölti ki, így a vászon alja a gyorsmenüvel görgetés nélkül is látszik a fülsor fölött.
@@ -21,6 +21,35 @@ A `/tervezd-meg/` oldal tervezője egyetlen, mobilra és asztali gépre egyarán
 - A vászon belső mérete fix, csak a megjelenítés méreteződik, így ablakméret-változáskor vagy a mobilbillentyűzet megjelenésekor a tervben lévő elemek nem mozdulnak el.
 - A stíluslap akkor is betöltődik, ha a fejlécből kimarad (oldalépítő, sablon, gyorsító bővítmény külön mobil gyorsítótárral vagy „nem használt CSS eltávolításával”): ilyenkor a shortcode a tervező elé is kiírja, és ha az oldalon mégsem érvényesül, a script maga tölti be. A CSS és JS verziója a fájl módosítási idejét is tartalmazza, így frissítés után nem marad régi példány a gyorsítótárban. A tervező gombjai a téma mobilos „teljes szélességű gomb” szabályától sem nyúlnak meg.
 - A bővítmény frissítése után az első kérésnél egyszer kiürül a gyorsító bővítmények (LiteSpeed, WP Rocket, W3TC, WP Super Cache, WP Fastest Cache, SiteGround, Autoptimize, Breeze, Cache Enabler, Hummingbird, Nginx Helper) oldal-gyorsítótára, hogy ne maradjon régi, a már nem létező CSS-re hivatkozó (pl. mobil) oldalmásolat.
+
+## AI képek (2.6)
+
+Képkészítés az OpenAI API-val. Alapból **csak az admin látja**; a vásárlóknak eszközönként kapcsolható be a **Terméktervező → AI képek → Beállítások** oldalon (kikapcsolva / csak én / bejelentkezettek / mindenki). A csapatruha-tervezőt nem érinti.
+
+**A `/tervezd-meg/` tervező „AI kép” paneljén:**
+
+- **Képtervezés:** egy szövegmező, a vevő leírása alapján készül egy átlátszó hátterű minta. Az idézőjelbe tett szöveg felirat lesz.
+- **Portré** (16 stílus), **Rajzfilmfigura**, **Karikatúra** (címzett és alkalom választható): feltöltött fotóból vagy a terven kijelölt képből.
+- **Háttér törlése:** a vevő böngészőjében fut (`assets/js/ai-cutout.js`), nem kerül pénzbe, és a fotó nem hagyja el a gépét. A kijelölt képnél a Formázás panelen is ott a gomb.
+- Ha a vevő világosról sötét színre vált (vagy fordítva), a tervező felajánlja a minta átszínezését.
+
+**AI ajándéktervező** az `/ai-ajandektervezo/` oldalon (`[nb_ai_gift]`, magától létrejön; a webhely menüjébe a Megjelenés → Menük oldalon vehető fel):
+
+- Három út: „Segítsetek kitalálni!” (kinek, hobbi, stílus, felirat), „Leírom az ötletem!” (a szövegmodell kitölti belőle az űrlapot), „Fényképből” (karikatúra, rajzfilmfigura, portré).
+- A „Pólóra teszem” átviszi a mintát a tervezőbe, ott a „Mégis másik mintát kérek” gomb hoz vissza; a válaszok és a minták megmaradnak, az új minta a régi helyére kerül.
+- Védett figurát, márkát, hírességet nem rajzol (tiltólista + az OpenAI szűrője).
+- Amíg nem „Mindenki” látja, az oldal `noindex`.
+
+**Kulcs, modell, költség:**
+
+- A kulcs sorrendje: `NB_OPENAI_API_KEY` állandó a `wp-config.php`-ban → az AI képek oldalon megadott kulcs → a Forme mockup bővítményben mentett kulcs. A böngészőbe és a beállítások mentésébe (`nb_settings`) soha nem kerül.
+- Keretek: napi kép vendégnek (4) és tagnak (10), IP-címenkénti plafon, havi összkeret dollárban (50), egyszerre készülő képek száma (3). Az elkészült kép számít, a sikertelen nem.
+- A feliratot a szövegmodell visszaolvassa; ha hibás, a kép egyszer magától újrakészül, a vevő keretének terhelése nélkül.
+- Az Áttekintés fülön látszik a havi költség, a kérések száma és a hibák oka.
+
+**Tárolás:** a vevő fotója a kép elkészülte után azonnal törlődik. A minták az `uploads/nb-ai/` mappában vannak, közvetlenül nem érhetők el; amelyiket a vevő a tervre teszi, az a tervvel mentődik, a többi 24 óra után törlődik (állítható). A naplóból a szövegek ugyanekkor, a vevőre utaló azonosítók 2 nap után tűnnek el, utána csak a költség marad.
+
+**Felirattár:** a Témák és feliratok fülön témánként „igazolt” és „ötlet” feliratok. Az előre felvettek mind saját ötletek, nincs mögöttük piackutatás; ami beválik, átteendő az igazoltak közé, és onnantól az kerül előre.
 
 ## Rendelés és ár a fő tervezőben (2.5)
 

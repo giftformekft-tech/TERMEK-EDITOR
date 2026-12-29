@@ -2039,6 +2039,8 @@
   const PRINT_AREA_WIDTH_MM = 300;
   const PRINT_AREA_HEIGHT_MM = 400;
   const MIN_PRINT_DPI = 150;
+  // Az AI-grafika felbontását a bolt állítja be; a vevő nem tudna nagyobbat feltölteni helyette.
+  const MIN_AI_PRINT_DPI = 80;
 
   function isPrintAreaDescriptor(obj) {
     if (!obj || obj.type !== 'rect') return false;
@@ -2067,7 +2069,7 @@
       // discard before snapshotting so toJSON sees each object's absolute coords.
       c.discardActiveObject();
     }
-    const raw = c.toJSON(['__nb_layer_id', '__nb_layer_name', '__nb_curve', '__nb_pre_pattern_fill']);
+    const raw = c.toJSON(['__nb_layer_id', '__nb_layer_name', '__nb_curve', '__nb_pre_pattern_fill', '__nb_ai']);
     if (selectedObjects && selectedObjects.length) {
       c.setActiveObject(new fabric.ActiveSelection(selectedObjects, { canvas: c }));
     }
@@ -3666,7 +3668,7 @@
     if (!imageLowResWarningEl) return;
     const img = activeImage();
     const dpi = img ? imageEffectiveDpi(img) : null;
-    imageLowResWarningEl.hidden = !(Number.isFinite(dpi) && dpi < MIN_PRINT_DPI);
+    imageLowResWarningEl.hidden = !(Number.isFinite(dpi) && dpi < (img && img.__nb_ai ? MIN_AI_PRINT_DPI : MIN_PRINT_DPI));
   }
 
   function syncImageControls() {
@@ -5410,7 +5412,7 @@
     return true;
   }
 
-  async function restoreDraft(draft) {
+  async function restoreDraft(draft, options) {
     draftState.suppressed = true;
     try {
       selectOptionValue(typeSel, draft.type);
@@ -5424,7 +5426,7 @@
     }
     draftState.savedAt = draft.savedAt;
     updateDesignStatus();
-    toast('Visszatöltöttük a korábbi tervedet.', 'success');
+    if (!(options && options.quiet)) toast('Visszatöltöttük a korábbi tervedet.', 'success');
   }
 
   function formatDraftTime(timestamp) {
@@ -5494,6 +5496,28 @@
     });
   }
 
+  /** A képet a nyomtatási terület közepére teszi, akkorára, hogy elférjen. */
+  function placeImage(img, name) {
+    if (uiState.preview) setPreviewMode(false);
+    const a = c.__nb_area || fallbackArea;
+    const scale = Math.min(1, a.w * 0.95 / img.width, a.h * 0.95 / img.height);
+    img.scale(scale);
+    img.set({
+      left: a.x + (a.w - img.getScaledWidth()) / 2,
+      top: a.y + (a.h - img.getScaledHeight()) / 2,
+      selectable: true,
+      cornerStyle: 'circle',
+      transparentCorners: false,
+      lockScalingFlip: true
+    });
+    applyObjectUiDefaults(img);
+    if (name) img.__nb_layer_name = name;
+    c.add(img);
+    c.setActiveObject(img);
+    keepObjectInside(img);
+    syncImageControls();
+  }
+
   function addImageFromFile(file) {
     const error = validateImageFile(file);
     if (error) {
@@ -5513,29 +5537,8 @@
           toast('Nem sikerült megnyitni a képet.', 'error');
           return;
         }
-        if (uiState.preview) setPreviewMode(false);
-        const a = c.__nb_area || fallbackArea;
-        const maxW = a.w * 0.95;
-        const maxH = a.h * 0.95;
-        const scale = Math.min(1, maxW / img.width, maxH / img.height);
-        img.scale(scale);
-        img.set({
-          left: a.x + (a.w - img.getScaledWidth()) / 2,
-          top: a.y + (a.h - img.getScaledHeight()) / 2,
-          selectable: true,
-          cornerStyle: 'circle',
-          transparentCorners: false,
-          lockScalingFlip: true
-        });
-        applyObjectUiDefaults(img);
-        if (typeof file.name === 'string' && file.name) {
-          const baseName = file.name.split(/[/\\]/).pop() || file.name;
-          img.__nb_layer_name = baseName.replace(/\.[^.]+$/, '') || 'Kép';
-        }
-        c.add(img);
-        c.setActiveObject(img);
-        keepObjectInside(img);
-        syncImageControls();
+        const baseName = typeof file.name === 'string' ? (file.name.split(/[/\\]/).pop() || file.name) : '';
+        placeImage(img, baseName ? (baseName.replace(/\.[^.]+$/, '') || 'Kép') : '');
         closeTransientPanel();
         const dpi = imageEffectiveDpi(img);
         if (Number.isFinite(dpi) && dpi < MIN_PRINT_DPI) {
@@ -6360,11 +6363,22 @@
     reader.onload = async evt => {
       const original = evt && evt.target && typeof evt.target.result === 'string' ? evt.target.result : '';
       if (!original) return;
-      const dataUrl = await fitImageToPrint(file, original);
-      if (c.getObjects().indexOf(img) === -1) return;
-      fabric.Image.fromURL(dataUrl, newImg => {
+      replaceImageSource(img, await fitImageToPrint(file, original));
+    };
+    reader.onerror = () => {
+      console.error('Nem sikerült beolvasni a képfájlt.');
+    };
+    reader.readAsDataURL(file);
+  }
+
+  /** Kicseréli a kép tartalmát a helyén. fit: más képaránynál is a régi kép helyére, középre illeszti. */
+  function replaceImageSource(img, dataUrl, options) {
+    const opts = options || {};
+    return new Promise(resolve => {
+      if (c.getObjects().indexOf(img) === -1) { resolve(false); return; }
+      fabric.Image.fromURL(dataUrl, (newImg, isError) => {
         const index = c.getObjects().indexOf(img);
-        if (index === -1) return;
+        if (index === -1 || isError || !newImg || !newImg.width) { resolve(false); return; }
         newImg.set({
           left: img.left,
           top: img.top,
@@ -6381,9 +6395,18 @@
           transparentCorners: false,
           lockScalingFlip: true
         });
-        newImg.filters = (img.filters || []).slice();
-        newImg.__nb_layer_name = img.__nb_layer_name;
+        if (opts.fit) {
+          const center = img.getCenterPoint();
+          const scale = Math.min(img.getScaledWidth() / newImg.width, img.getScaledHeight() / newImg.height);
+          newImg.set({ scaleX: scale, scaleY: scale });
+          newImg.setPositionByOrigin(center, 'center', 'center');
+          newImg.setCoords();
+        }
+        newImg.filters = opts.fit ? [] : (img.filters || []).slice();
+        newImg.__nb_layer_name = opts.name || img.__nb_layer_name;
         newImg.__nb_layer_id = img.__nb_layer_id;
+        const tag = opts.tag === undefined ? img.__nb_ai : opts.tag;
+        if (tag) newImg.__nb_ai = tag;
         suspendHistory = true;
         c.remove(img);
         c.insertAt(newImg, index, false);
@@ -6394,12 +6417,9 @@
         markDesignDirty();
         commitHistory();
         syncImageControls();
+        resolve(true);
       });
-    };
-    reader.onerror = () => {
-      console.error('Nem sikerült beolvasni a képfájlt.');
-    };
-    reader.readAsDataURL(file);
+    });
   }
 
   let replaceImageTarget = null;
@@ -7254,33 +7274,160 @@
     updateActionStates();
   }
 
-  // --- Korábbi piszkozat felajánlása ---
-  const hasPresetDesign = !!urlNbDesignId || !!initialDesignImageUrl;
-  if (!hasPresetDesign) {
-    const draft = readDraft();
-    if (draft) {
-      // Do not overwrite the stored draft while the customer decides.
-      draftState.suppressed = true;
-      setTimeout(async () => {
-        const when = formatDraftTime(draft.savedAt);
-        const ok = await confirmDialog({
-          title: 'Folytatod a korábbi tervedet?',
-          message: when
-            ? `Van egy befejezetlen terved (${when}). Szeretnéd onnan folytatni?`
-            : 'Van egy befejezetlen terved. Szeretnéd onnan folytatni?',
-          confirmLabel: 'Folytatom',
-          cancelLabel: 'Újat kezdek'
-        });
-        if (ok) {
-          loadFullDraft(draft).then(restoreDraft).catch(() => {
-            draftState.suppressed = false;
-            toast('Nem sikerült visszatölteni a tervet.', 'error');
-          });
-        } else {
-          draftState.suppressed = false;
-          clearDraft();
-        }
-      }, 300);
+  // --- Minta átvétele az AI ajándéktervezőből ---
+  // Az ajándéktervező a kiválasztott kép címét a böngésző munkamenetében adja át, így a tervező
+  // oldala a gyorsítótárból is jöhet. A képet data URL-ként tesszük a pólóra: a terv mentésekor
+  // a többi képpel együtt végleges fájlba kerül, az ideiglenes AI-kép pedig törlődhet.
+  const AI_HANDOVER_KEY = 'nb_ai_handover';
+
+  function takeAiHandover() {
+    try {
+      const raw = window.sessionStorage.getItem(AI_HANDOVER_KEY);
+      if (!raw) return null;
+      window.sessionStorage.removeItem(AI_HANDOVER_KEY);
+      const data = JSON.parse(raw);
+      const ours = data && typeof data.url === 'string' && data.url.indexOf(NB_DESIGNER.rest + 'ai/image') === 0;
+      return ours && Date.now() - data.at < 30 * 60 * 1000 ? data : null;
+    } catch (e) {
+      return null;
     }
   }
+
+  function readAsDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function addGeneratedImage(dataUrl, name, tag) {
+    return new Promise((resolve, reject) => {
+      fabric.Image.fromURL(dataUrl, (img, isError) => {
+        if (isError || !img || !img.width) { reject(new Error('image')); return; }
+        if (tag) img.__nb_ai = tag;
+        placeImage(img, name);
+        resolve(img);
+      });
+    });
+  }
+
+  /** A póló színe alapján sötét vagy világos anyagra kerül-e a minta; ismeretlen színnél üres. */
+  function shirtTone(rawColor) {
+    const code = colorCodeFromText(rawColor === undefined ? (getColorLabel() || '') : rawColor);
+    if (!code) return '';
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.fillStyle = code;
+    ctx.fillRect(0, 0, 1, 1);
+    const p = ctx.getImageData(0, 0, 1, 1).data;
+    return p[0] * 0.299 + p[1] * 0.587 + p[2] * 0.114 > 150 ? 'light' : 'dark';
+  }
+
+  /** Ha a minta sötét pólóra készült, de világos szín van kiválasztva (vagy fordítva), hozzá illő színre vált. */
+  function matchShirtTone(tone) {
+    if (!tone || shirtTone() === tone) return;
+    const options = Array.from(colorSel.options).map(option => ({ option, text: option.dataset.rawColor || option.dataset.original || option.textContent || '' }))
+      .filter(entry => entry.option.value && shirtTone(entry.text) === tone);
+    const plain = options.find(entry => entry.text.toLowerCase().indexOf(tone === 'dark' ? 'fekete' : 'fehér') !== -1);
+    const pick = plain || options[0];
+    if (pick) selectOptionValue(colorSel, pick.option.value);
+  }
+
+  const isGiftImage = obj => obj && obj.type === 'image' && String(obj.__nb_ai || '').indexOf('gift') === 0;
+
+  async function receiveAiHandover(handover) {
+    const draft = readDraft();
+    draftState.suppressed = true;
+    try {
+      const res = await fetch(handover.url, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('gone');
+      const dataUrl = await readAsDataUrl(await res.blob());
+      const tag = 'gift:' + (handover.tone === 'light' ? 'light' : 'dark');
+      let previous = null;
+      let keep = false;
+      if (draft) {
+        const full = await loadFullDraft(draft).catch(() => null);
+        const objects = side => ((full && full.layers && full.layers[side] && full.layers[side].objects) || []);
+        const hasGift = objects('front').some(isGiftImage);
+        // Aki csak másik mintát választott, annál a régi minta helyére kerül az új; más tervnél megkérdezzük.
+        keep = !!full && (hasGift || await confirmDialog({
+          title: 'Van egy félbehagyott terved',
+          message: 'A korábbi tervedre tegyük az új mintát, vagy tiszta termékre?',
+          confirmLabel: 'Tiszta termékre',
+          cancelLabel: 'A korábbi tervemre'
+        }) === false);
+        if (keep) {
+          await restoreDraft(full, { quiet: true });
+          draftState.suppressed = true;
+          previous = designObjects().find(isGiftImage) || null;
+        }
+      }
+      if (previous) await replaceImageSource(previous, dataUrl, { fit: true, name: 'AI-minta', tag });
+      else await addGeneratedImage(dataUrl, 'AI-minta', tag);
+      if (!keep) matchShirtTone(handover.tone);
+      toast('A minta a pólón van. Húzással igazíthatod, aztán válassz méretet.', 'success', { duration: 6000 });
+    } catch (e) {
+      toast('Ez a minta már törlődött. Az ajándéktervezőben készíthetsz újat.', 'error');
+      if (draft && !designObjects().length) { await offerDraft(draft); return; }
+    }
+    draftState.suppressed = false;
+    if (designObjects().length) scheduleDraftSave();
+  }
+
+  // --- Korábbi piszkozat felajánlása ---
+  async function offerDraft(draft) {
+    // Do not overwrite the stored draft while the customer decides.
+    draftState.suppressed = true;
+    const when = formatDraftTime(draft.savedAt);
+    const ok = await confirmDialog({
+      title: 'Folytatod a korábbi tervedet?',
+      message: when
+        ? `Van egy befejezetlen terved (${when}). Szeretnéd onnan folytatni?`
+        : 'Van egy befejezetlen terved. Szeretnéd onnan folytatni?',
+      confirmLabel: 'Folytatom',
+      cancelLabel: 'Újat kezdek'
+    });
+    if (ok) {
+      await loadFullDraft(draft).then(full => restoreDraft(full)).catch(() => {
+        draftState.suppressed = false;
+        toast('Nem sikerült visszatölteni a tervet.', 'error');
+      });
+    } else {
+      draftState.suppressed = false;
+      clearDraft();
+    }
+  }
+
+  const aiHandover = takeAiHandover();
+  const hasPresetDesign = !!urlNbDesignId || !!initialDesignImageUrl;
+  const later = action => new Promise(resolve => setTimeout(resolve, 300)).then(action);
+  let startup = Promise.resolve();
+  if (aiHandover) {
+    draftState.suppressed = true;
+    startup = later(() => receiveAiHandover(aiHandover));
+  } else if (!hasPresetDesign) {
+    const draft = readDraft();
+    if (draft) {
+      draftState.suppressed = true;
+      startup = later(() => offerDraft(draft));
+    }
+  }
+
+  // A tervező AI-paneljének (designer-ai.js) felülete.
+  window.NB_STUDIO = {
+    // Teljesül, ha a korábbi piszkozat vagy az ajándéktervezőből érkező minta sorsa eldőlt.
+    ready: startup.catch(() => {}),
+    toast,
+    confirmDialog,
+    openTool,
+    closeTransientPanel,
+    shirtTone,
+    addGeneratedImage,
+    replaceImageSource,
+    selectedImage: activeImage,
+    designImages: () => designObjects().filter(obj => obj.type === 'image'),
+    saveDraftNow: () => { if (draftState.timer) clearTimeout(draftState.timer); saveDraftNow(); }
+  };
+  document.dispatchEvent(new CustomEvent('nb-studio-ready'));
 })();

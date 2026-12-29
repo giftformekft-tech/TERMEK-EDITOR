@@ -1014,6 +1014,139 @@
 
 #nb-designer .nb-qr-tool { gap: 10px; }
 
+/* AI kép */
+
+#nb-designer .nb-ai-view { display: grid; gap: 16px; }
+#nb-designer .nb-ai-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#nb-designer .nb-ai-back { justify-self: start; min-height: 40px; padding-inline: 8px 12px; }
+#nb-designer #nb-ai-panel a { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
+#nb-designer .nb-ai-busy {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--r);
+  background: var(--c-surface-alt);
+}
+
+#nb-designer .nb-ai-busy .nb-hint { margin: 0; }
+
+#nb-designer .nb-ai-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--c-border);
+}
+
+#nb-designer .nb-ai-bar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--c-accent-hover);
+  transition: width .5s linear;
+}
+
+#nb-designer .nb-ai-source { display: flex; align-items: center; gap: 12px; }
+
+#nb-designer .nb-ai-source img {
+  width: 84px;
+  height: 84px;
+  flex: none;
+  border-radius: var(--r);
+  background: var(--c-surface-alt);
+  object-fit: cover;
+}
+
+#nb-designer .nb-ai-dropzone { padding-block: 18px; }
+
+#nb-designer .nb-ai-styles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#nb-designer .nb-ai-style {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  overflow: hidden;
+  padding: 0 0 8px;
+  border: 2px solid var(--c-border);
+  border-radius: var(--r);
+  background: var(--c-surface);
+  color: var(--c-text);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+}
+
+#nb-designer .nb-ai-style img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+#nb-designer .nb-ai-style span { padding: 0 2px; font-size: 11px; hyphens: auto; overflow-wrap: anywhere; }
+#nb-designer .nb-ai-style:hover { border-color: var(--c-accent-hover); }
+
+#nb-designer .nb-ai-style[aria-pressed="true"] {
+  border-color: var(--c-text);
+  box-shadow: 0 0 0 2px var(--c-accent);
+}
+
+#nb-designer .nb-ai-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+#nb-designer #nb-ai-extra-fields { display: grid; gap: 14px; }
+
+#nb-designer .nb-ai-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+#nb-designer .nb-ai-consent input {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  flex: none;
+  margin: 0;
+  accent-color: var(--c-text);
+}
+
+#nb-designer .nb-ai-recent-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+
+#nb-designer .nb-ai-recent-item {
+  padding: 4px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r);
+  background: #8d8d88;
+}
+
+#nb-designer .nb-ai-recent-item img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; }
+
+#nb-designer .nb-gift-back {
+  position: absolute;
+  top: 68px;
+  left: 50%;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-pill);
+  background: var(--c-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--c-text);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+#nb-designer .nb-gift-back:hover { border-color: var(--c-accent-hover); background: var(--c-surface-alt); }
+
 /* Sablonok */
 
 #nb-designer .nb-template-search input { min-height: 44px; }
@@ -2233,7 +2366,8 @@
     left: 0;
     z-index: 910;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
     height: calc(var(--tabbar-h) + var(--safe-bottom));
     padding: 0 max(4px, env(safe-area-inset-right)) var(--safe-bottom) max(4px, env(safe-area-inset-left));
     border-top: 1px solid var(--c-border);
@@ -2287,6 +2421,12 @@
   #nb-designer .nb-tabbar .nb-tool-btn.is-active { color: var(--c-text); }
   #nb-designer .nb-tabbar .nb-tool-btn.is-active::before { background: var(--c-accent); }
   #nb-designer .nb-tabbar .nb-tool-btn.is-active .nb-icon { color: var(--c-accent-text); }
+}
+
+/* Hat fül (az AI kép füllel) keskeny telefonon. */
+@media (max-width: 400px) {
+  #nb-designer .nb-tabbar:has(.nb-tool-btn:nth-of-type(6)) .nb-tool-btn { padding-inline: 0; font-size: 10.5px; }
+  #nb-designer .nb-tabbar:has(.nb-tool-btn:nth-of-type(6)) .nb-tool-btn::before { width: 44px; margin-left: -22px; }
 }
 
 @media (max-width: 440px) {
